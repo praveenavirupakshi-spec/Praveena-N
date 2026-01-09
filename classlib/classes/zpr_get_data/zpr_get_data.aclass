@@ -1,0 +1,45 @@
+CLASS zpr_get_data DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+  INTERFACES if_oo_adt_classrun.
+ENDCLASS.
+
+
+
+CLASS zpr_get_data IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+    out->write( 'Hello from ZPR_GET_DATA!' ).
+
+*   SELECT from /DMO/Travel_M
+*        FIELDS * into table @data(lt_travel).
+*   if sy-subrc = 0.
+*     INSERT zpr_manage_tvls from table @lt_travel.
+*    ENDIF.
+*   COMMIT WORK.
+*
+*   SELECT from /dmo/booking_m
+*        FIELDS * into table @data(lt_booking).
+*   if sy-subrc = 0.
+*     INSERT zpr_booking_tb from table @lt_booking.
+*    ENDIF.
+*   COMMIT WORK.
+*
+*   SELECT from /dmo/booksuppl_m
+*        FIELDS * into table @data(lt_bookingsuppl).
+*   if sy-subrc = 0.
+*     INSERT zpr_bookingsuppl from table @lt_bookingsuppl.
+*    ENDIF.
+*   COMMIT WORK.
+
+ SELECT from /DMO/Travel_M
+        FIELDS * into table @data(lt_travel).
+   if sy-subrc = 0.
+     INSERT zpr_t_travel_tab from table @lt_travel.
+    ENDIF.
+   COMMIT WORK.
+
+ENDMETHOD.
+ENDCLASS.

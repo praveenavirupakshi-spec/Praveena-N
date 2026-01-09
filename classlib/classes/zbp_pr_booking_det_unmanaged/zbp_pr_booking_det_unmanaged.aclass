@@ -1,0 +1,5 @@
+CLASS zbp_pr_booking_det_unmanaged DEFINITION PUBLIC ABSTRACT FINAL FOR BEHAVIOR OF zi_pr_travel_det_unmanaged.
+ENDCLASS.
+
+CLASS zbp_pr_booking_det_unmanaged IMPLEMENTATION.
+ENDCLASS.

@@ -1,0 +1,204 @@
+CLASS cl_sadl_delegator_exposure_dpc DEFINITION ABSTRACT
+  PUBLIC
+  INHERITING FROM /iwbep/cl_mgw_push_abs_data
+  CREATE PUBLIC
+
+  GLOBAL FRIENDS cl_sadl_aunit_friend .
+
+  PUBLIC SECTION.
+    INTERFACES /iwbep/if_sb_gen_dpc_injection ALL METHODS FINAL .
+    INTERFACES if_sadl_gw_bundle_provider ALL METHODS ABSTRACT.
+
+    METHODS /iwbep/if_mgw_appl_srv_runtime~create_deep_entity     REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~create_entity          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~delete_entity          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_entity             REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_entityset          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~patch_entity           REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~update_entity          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~execute_action         REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_expanded_entity    REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_expanded_entityset REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~changeset_begin        REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~changeset_process      REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_is_conditional_implemented REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_is_condi_imple_for_action  REDEFINITION .
+    METHODS /iwbep/if_mgw_conv_srv_runtime~init_dp_for_unit_test  REDEFINITION.
+
+    METHODS /iwbep/if_mgw_core_srv_runtime~init                   REDEFINITION .
+
+    METHODS constructor IMPORTING io_dpc TYPE REF TO /iwbep/if_mgw_appl_srv_runtime OPTIONAL " parameter for AUTs
+                        RAISING   /iwbep/cx_mgw_tech_exception .
+
+  PROTECTED SECTION.
+    METHODS check_subscription_authority                          REDEFINITION .
+    METHODS get_service_info
+      RETURNING
+        VALUE(rs_service_info) TYPE cl_sadl_gw_v2_bundle_factory=>ty_service_info
+      RAISING
+        cx_sadl_static.
+
+  PRIVATE SECTION.
+    DATA mo_dpc TYPE REF TO /iwbep/if_mgw_appl_srv_runtime.
+    DATA ms_service_info TYPE cl_sadl_gw_v2_bundle_factory=>ty_service_info.
+ENDCLASS.
+
+
+
+CLASS CL_SADL_DELEGATOR_EXPOSURE_DPC IMPLEMENTATION.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~changeset_begin.
+    mo_dpc->changeset_begin( EXPORTING it_operation_info = it_operation_info CHANGING cv_defer_mode = cv_defer_mode ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~changeset_process.
+    mo_dpc->changeset_process( EXPORTING it_changeset_request = it_changeset_request CHANGING ct_changeset_response = ct_changeset_response ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~create_deep_entity.
+    mo_dpc->create_deep_entity( EXPORTING io_data_provider        = io_data_provider
+                                          io_expand               = io_expand
+                                          io_tech_request_context = io_tech_request_context
+                                IMPORTING er_deep_entity          = er_deep_entity ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~create_entity.
+    mo_dpc->create_entity( EXPORTING io_data_provider        = io_data_provider
+                                     io_tech_request_context = io_tech_request_context
+                           IMPORTING er_entity               = er_entity ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~delete_entity.
+    mo_dpc->delete_entity( io_tech_request_context = io_tech_request_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
+    mo_dpc->execute_action( EXPORTING io_tech_request_context = io_tech_request_context IMPORTING er_data = er_data ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_entity.
+    mo_dpc->get_entity( EXPORTING io_tech_request_context = io_tech_request_context
+                        IMPORTING er_entity               = er_entity
+                                  es_response_context     = es_response_context ).
+    IF er_entity IS BOUND.
+      ASSIGN er_entity->* TO FIELD-SYMBOL(<s_result>).
+      IF <s_result> IS INITIAL.
+        " return empty reference -> GW sets http code 204 - No content
+        " for generated DPC classes, this is done in the typed *_get_entity methods
+        CLEAR er_entity.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_entityset.
+    mo_dpc->get_entityset( EXPORTING io_tech_request_context = io_tech_request_context
+                           IMPORTING er_entityset            = er_entityset
+                                     es_response_context     = es_response_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_expanded_entity.
+    mo_dpc->get_expanded_entity( EXPORTING io_expand                = io_expand
+                                           io_tech_request_context  = io_tech_request_context
+                                 IMPORTING er_entity                = er_entity
+                                           es_response_context      = es_response_context
+                                           et_expanded_tech_clauses = et_expanded_tech_clauses ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_expanded_entityset.
+    mo_dpc->get_expanded_entityset( EXPORTING io_expand                = io_expand
+                                              io_tech_request_context  = io_tech_request_context
+                                    IMPORTING er_entityset             = er_entityset
+                                              et_expanded_tech_clauses = et_expanded_tech_clauses
+                                              es_response_context      = es_response_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_is_conditional_implemented.
+    rv_conditional_active = mo_dpc->get_is_conditional_implemented( iv_operation_type  = iv_operation_type
+                                                                    iv_entity_set_name = iv_entity_set_name ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_is_condi_imple_for_action.
+    rv_conditional_active = mo_dpc->get_is_condi_imple_for_action( iv_action_name ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~patch_entity.
+    mo_dpc->patch_entity( EXPORTING io_data_provider        = io_data_provider
+                                    io_tech_request_context = io_tech_request_context
+                          IMPORTING er_entity               = er_entity ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~update_entity.
+    mo_dpc->update_entity( EXPORTING io_data_provider        = io_data_provider
+                                     io_tech_request_context = io_tech_request_context
+                           IMPORTING er_entity               = er_entity ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_conv_srv_runtime~init_dp_for_unit_test.
+    super->/iwbep/if_mgw_conv_srv_runtime~init_dp_for_unit_test( is_request_context = is_request_context ).
+    CAST /iwbep/if_mgw_conv_srv_runtime( mo_dpc )->init_dp_for_unit_test( is_request_context = is_request_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_core_srv_runtime~init.
+    super->/iwbep/if_mgw_core_srv_runtime~init( iv_service_document_name = iv_service_document_name
+                                                iv_namespace             = iv_namespace
+                                                iv_version               = iv_version
+                                                io_context               = io_context ).
+    CAST /iwbep/if_mgw_core_srv_runtime( mo_dpc )->init( iv_service_document_name = iv_service_document_name
+                                                         iv_namespace             = iv_namespace
+                                                         iv_version               = iv_version
+                                                         io_context               = io_context ).
+  ENDMETHOD.
+
+
+  METHOD check_subscription_authority.
+    RETURN.
+  ENDMETHOD.
+
+
+  METHOD constructor.
+    super->constructor( ).
+    IF io_dpc IS BOUND. " AUTs
+      mo_dpc = io_dpc.
+    ELSE.
+      " PN note: instantiation could be done later in ~INIT(), where GW context is known...
+      DATA(lo_dpc) = NEW cl_sadl_gtk_generic_dpc( io_bundle_provider = me ).
+      IF cl_sadl_trace_factory=>is_any_trace_active( ).
+        mo_dpc = NEW cl_sadl_gw_delegator_dpc_tr( lo_dpc ).
+      ELSE.
+        mo_dpc = lo_dpc.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_service_info.
+    IF ms_service_info IS INITIAL.
+      TRY.
+          CAST /iwbep/if_mgw_dp_int_facade(
+            /iwbep/if_mgw_conv_srv_runtime~get_dp_facade( ) )->get_model( )->get_service_info( IMPORTING ev_service_version        = ms_service_info-service_version
+                                                                                                         ev_service_technical_name = ms_service_info-service_technical_name ) .
+        CATCH /iwbep/cx_mgw_tech_exception INTO DATA(lx_tech).
+          RAISE EXCEPTION TYPE cx_sadl_static
+            EXPORTING
+              previous = lx_tech.
+      ENDTRY.
+    ENDIF.
+    rs_service_info = ms_service_info.
+  ENDMETHOD.
+ENDCLASS.

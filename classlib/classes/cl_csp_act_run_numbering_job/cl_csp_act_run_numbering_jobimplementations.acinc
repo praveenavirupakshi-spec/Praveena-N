@@ -1,0 +1,49 @@
+TYPES tt_behavior_change    TYPE ct_csp_behavior_change=>standard_table.
+
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LIF_IMPLEMENTATION
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+INTERFACE lif_implementation.
+
+  "! Execute handler call for early unmanaged numbering
+  "! @parameter it_behv_change                | Input for numbering job.
+  "! @parameter io_numbering_hdl_response_log | Recorded responses from the numbering handler.
+  METHODS execute IMPORTING it_behv_change                TYPE tt_behavior_change
+                            io_numbering_hdl_response_log TYPE REF TO if_csp_rsp_log .
+
+ENDINTERFACE.
+
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LCL_IMPLEMENTATION
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+CLASS lcl_implementation DEFINITION FINAL.
+  PUBLIC SECTION.
+    INTERFACES lif_implementation.
+ENDCLASS.
+
+
+CLASS lcl_implementation IMPLEMENTATION.
+
+  METHOD lif_implementation~execute.
+
+    " No changes, nothing to do
+    IF it_behv_change IS INITIAL.
+      RETURN.
+    ENDIF.
+
+
+    " Build and run numbering behavior job
+    cl_csp_utl_behv_ctrl_factory=>get_instance(
+                               )->create_behavior_ctrl_proxy(
+                               )->call_numbering_handlers( it_behavior_change = it_behv_change
+                                                           io_log             = io_numbering_hdl_response_log ).
+
+  ENDMETHOD.
+
+ENDCLASS.

@@ -1,0 +1,5 @@
+CLASS zcl_bp_booksuppl_det DEFINITION PUBLIC ABSTRACT FINAL FOR BEHAVIOR OF zi_pr_travel_det.
+ENDCLASS.
+
+CLASS zcl_bp_booksuppl_det IMPLEMENTATION.
+ENDCLASS.

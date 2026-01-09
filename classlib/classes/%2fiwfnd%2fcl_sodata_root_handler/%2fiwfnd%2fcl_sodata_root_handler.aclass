@@ -1,0 +1,2478 @@
+"! <p class="shorttext synchronized" lang="en">OData Channel Root Handler - Lib 1.0</p>
+CLASS /iwfnd/cl_sodata_root_handler DEFINITION
+  PUBLIC
+  INHERITING FROM /iwcor/cl_ds_hdlr_root
+  FINAL
+  CREATE PUBLIC
+
+  GLOBAL FRIENDS /iwfnd/cl_sodata_processor .
+
+  PUBLIC SECTION.
+
+    "! <p class="shorttext synchronized" lang="en">Service</p>
+    CONSTANTS gc_object_service TYPE string VALUE '~service' ##NO_TEXT.
+    "! <p class="shorttext synchronized" lang="en">Service Extension</p>
+    CONSTANTS gc_svc_extension_none TYPE string VALUE space ##NO_TEXT.
+    CONSTANTS gc_metadata TYPE string VALUE '/$metadata' ##NO_TEXT.
+    CONSTANTS gc_format_pdf TYPE string VALUE 'application/pdf' ##NO_TEXT.
+    CONSTANTS gc_format_json TYPE string VALUE 'application/json' ##NO_TEXT.
+
+    "! <p class="shorttext synchronized" lang="en">Get a root handler instance - Factory method</p>
+    "!
+    "! @parameter ro_root_handler | <p class="shorttext synchronized" lang="en">OData root handler</p>
+    CLASS-METHODS get_root_handler
+      IMPORTING
+        !io_svc_factory        TYPE REF TO /iwcor/if_ds_svc_factory
+      RETURNING
+        VALUE(ro_root_handler) TYPE REF TO /iwfnd/cl_sodata_root_handler .
+    "! <p class="shorttext synchronized" lang="en">CONSTRUCTOR</p>
+    METHODS constructor
+      IMPORTING
+        !io_svc_factory TYPE REF TO /iwcor/if_ds_svc_factory .
+    METHODS get_batch_helper
+      RETURNING
+        VALUE(ro_batch_helper) TYPE REF TO /iwfnd/cl_mgw_batch_helper .
+    "! <p class="shorttext synchronized" lang="en">Retrieves the service name for soft state handling</p>
+    "!
+    "! @parameter io_request              | <p class="shorttext synchronized" lang="en">Request</p>
+    "! @parameter ev_service_root         | <p class="shorttext synchronized" lang="en">Service root</p>
+    "! @parameter ev_service_segment_data | <p class="shorttext synchronized" lang="en">Service segment data</p>
+    "! @parameter ev_resource_path        | <p class="shorttext synchronized" lang="en">Resource path</p>
+    "! @raising   /iwcor/cx_ds_error      | <p class="shorttext synchronized" lang="en">OData error</p>
+    METHODS get_external_service_name
+      IMPORTING
+        !io_request              TYPE REF TO /iwcor/if_rest_request
+        !io_context              TYPE REF TO /iwcor/if_rest_context
+      EXPORTING
+        !ev_service_namespace    TYPE string
+        !ev_service_name         TYPE string
+        !ev_service_root         TYPE string
+        !ev_service_segment_data TYPE string
+        !ev_resource_path        TYPE string
+      RAISING
+        /iwcor/cx_ds_error .
+    METHODS is_reset_dp_required
+      RETURNING
+        VALUE(rv_reset_dp) TYPE abap_bool .
+    METHODS is_softstate_mode
+      RETURNING
+        VALUE(rv_softstate_mode) TYPE abap_bool .
+    METHODS set_reset_dp_required
+      IMPORTING
+        !iv_reset_dp TYPE abap_bool .
+    METHODS set_softstate_mode
+      IMPORTING
+        !iv_softstate_mode TYPE abap_bool .
+    "! <p class="shorttext synchronized" lang="en">Set HTTP handler exception</p>
+    "!
+    "! @parameter iv_exception_type | <p class="shorttext synchronized" lang="en">Object Type Name</p>
+    "! @parameter io_tech_exception | <p class="shorttext synchronized" lang="en">Abstract Superclass for All Global Exceptions</p>
+    METHODS set_http_handler_exception
+      IMPORTING
+        !iv_exception_type TYPE seoclsname OPTIONAL
+        !io_tech_exception TYPE REF TO /iwfnd/cx_mgw_tech_exception .
+  PROTECTED SECTION.
+
+    METHODS dispatch
+        REDEFINITION .
+    METHODS handle_conditions
+        REDEFINITION .
+    METHODS handle_error
+        REDEFINITION .
+    METHODS resolve_service
+        REDEFINITION .
+  PRIVATE SECTION.
+
+    "! <p class="shorttext synchronized" lang="en">SAP GW Agent or Component</p>
+    CONSTANTS mc_agent TYPE /iwfnd/sup_iw_agent VALUE 'LIB 1.0 INT' ##NO_TEXT.
+    "! <p class="shorttext synchronized" lang="en">Opensearch regular expression</p>
+    CONSTANTS mv_opensearch_regex TYPE string VALUE '^/([[:alnum:]].*)/OpenSearchDescription\.xml$' ##NO_TEXT.
+
+    "! <p class="shorttext synchronized" lang="en">OData Channel - Batch Administrator</p>
+    DATA mo_batch_helper TYPE REF TO /iwfnd/cl_mgw_batch_helper .
+    "! <p class="shorttext synchronized" lang="en">OData Cached Request Handler</p>
+    DATA mo_cr_handler TYPE REF TO /iwfnd/cl_sodata_cr_handler .
+    "! <p class="shorttext synchronized" lang="en">Application Log: Message handle</p>
+    DATA mv_log_handle TYPE balmsghndl .
+    DATA mv_reset_dp TYPE abap_bool VALUE abap_false ##NO_TEXT.
+    "! <p class="shorttext synchronized" lang="en">External Service Name</p>
+    DATA mv_service_name TYPE /iwfnd/med_mdl_service_grp_id .
+    "! <p class="shorttext synchronized" lang="en">Service Namespace</p>
+    DATA mv_service_namespace TYPE /iwfnd/med_mdl_namespace .
+    "! <p class="shorttext synchronized" lang="en">Service Version</p>
+    DATA mv_service_version TYPE /iwfnd/med_mdl_version .
+    DATA mv_softstate_mode TYPE abap_bool VALUE abap_false ##NO_TEXT.
+    DATA mv_use_micro_hub TYPE abap_bool .
+    DATA:
+      "! <p class="shorttext synchronized" lang="en">MGW Technical Exception</p>
+      mo_http_handler_exception      TYPE REF TO /iwfnd/cx_mgw_tech_exception,
+      "! <p class="shorttext synchronized" lang="en">Object Type Name</p>
+      mv_http_handler_exception_type TYPE seoclsname.
+
+
+
+
+    "! <p class="shorttext synchronized" lang="en">Add info for Error Resolution</p>
+    "!
+    "! @parameter io_response      | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @parameter io_sutil_runtime | <p class="shorttext synchronized" lang="en">Support Utilities: Runtime</p>
+    METHODS add_error_resolution
+      IMPORTING
+        !iv_content_type  TYPE string
+        !io_response      TYPE REF TO /iwcor/if_rest_response
+        !io_sutil_runtime TYPE REF TO /iwfnd/cl_sutil_runtime .
+
+    "! <p class="shorttext synchronized" lang="en">Convert external namespace to namespace in ABAP format</p>
+    "!
+    "! @parameter iv_external_namespace | <p class="shorttext synchronized" lang="en">Namespace</p>
+    "! @parameter rv_namespace          | <p class="shorttext synchronized" lang="en">Namespace</p>
+    METHODS convert_namespace
+      IMPORTING
+        !iv_external_namespace TYPE /iwfnd/med_mdl_namespace
+      RETURNING
+        VALUE(rv_namespace)    TYPE /iwfnd/med_mdl_namespace .
+
+    "! <p class="shorttext synchronized" lang="en">Dispatch cached request</p>
+    "!
+    "! @parameter is_cached_request  | <p class="shorttext synchronized" lang="en">Cached Request</p>
+    "! @parameter io_request         | <p class="shorttext synchronized" lang="en">REST Request</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @parameter io_context         | <p class="shorttext synchronized" lang="en">OData Context</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+    METHODS dispatch_cached_request
+      IMPORTING
+        !is_cached_request TYPE /iwfnd/if_mgw_core_types=>ty_s_cached_request
+        !io_request        TYPE REF TO /iwcor/if_rest_request
+        !io_response       TYPE REF TO /iwcor/if_rest_response
+        !io_context        TYPE REF TO /iwcor/if_ds_cntxt
+      RAISING
+        /iwcor/cx_ds_error .
+
+    "! <p class="shorttext synchronized" lang="en">Check for batch request</p>
+    "!
+    "! @parameter io_context          | <p class="shorttext synchronized" lang="en">OData Context</p>
+    "! @parameter rv_is_batch_request | <p class="shorttext synchronized" lang="en">Is batch request?</p>
+    METHODS is_batch_request
+      IMPORTING
+        !io_context                TYPE REF TO /iwcor/if_ds_cntxt
+      RETURNING
+        VALUE(rv_is_batch_request) TYPE abap_bool .
+
+    "! <p class="shorttext synchronized" lang="en">Check for function import request</p>
+    "!
+    "! @parameter io_context                    | <p class="shorttext synchronized" lang="en">OData Context</p>
+    "! @parameter rv_is_function_import_request | <p class="shorttext synchronized" lang="en">Is function import request?</p>
+    METHODS is_function_import_request
+      IMPORTING
+        !io_context                          TYPE REF TO /iwcor/if_ds_cntxt
+      RETURNING
+        VALUE(rv_is_function_import_request) TYPE abap_bool .
+
+    "! <p class="shorttext synchronized" lang="en">Fill OData Trace with SUTIL Performance Trace Data</p>
+    "!
+    "! @parameter io_context       | <p class="shorttext synchronized" lang="en">OData Context</p>
+    "! @parameter io_sutil_runtime | <p class="shorttext synchronized" lang="en">Support Utilities: Runtime</p>
+    METHODS fill_odata_trace
+      IMPORTING
+        !io_context       TYPE REF TO /iwcor/if_ds_cntxt
+        !io_sutil_runtime TYPE REF TO /iwfnd/cl_sutil_runtime .
+
+    "! <p class="shorttext synchronized" lang="en">Finalize Transaction Handler</p>
+    METHODS finalize_transaction_handler .
+
+    "! <p class="shorttext synchronized" lang="en">Get Request and Response Size</p>
+    "!
+    "! @parameter ev_request_size  | <p class="shorttext synchronized" lang="en">Request Size</p>
+    "! @parameter ev_response_size | <p class="shorttext synchronized" lang="en">Response SIze</p>
+    METHODS get_payload_sizes
+      EXPORTING
+        !ev_request_size  TYPE i
+        !ev_response_size TYPE i .
+
+    METHODS get_script_name_expanded
+      IMPORTING
+        !io_lib_request                TYPE REF TO /iwcor/if_rest_request
+        !io_lib_context                TYPE REF TO /iwcor/if_rest_context
+      RETURNING
+        VALUE(rv_script_name_expanded) TYPE string .
+
+    "! <p class="shorttext synchronized" lang="en">Error handling including the Inner Error Section</p>
+    "!
+    "! @parameter io_sodata_error  | <p class="shorttext synchronized" lang="en">OData error</p>
+    "! @parameter io_response      | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @parameter io_error         | <p class="shorttext synchronized" lang="en">OData error</p>
+    "! @parameter io_sutil_runtime | <p class="shorttext synchronized" lang="en">Support Utilities: Runtime</p>
+    METHODS handle_error_atom_and_json
+      IMPORTING
+        !io_sodata_error  TYPE REF TO /iwfnd/cx_sodata
+        !io_response      TYPE REF TO /iwcor/if_rest_response
+        !io_error         TYPE REF TO /iwcor/cx_ds_error
+        !io_sutil_runtime TYPE REF TO /iwfnd/cl_sutil_runtime
+        !iv_content_type  TYPE string .
+
+    "! <p class="shorttext synchronized" lang="en">OBSOLETE - Use the one in /IWFND/CL_SODATA_UTILS</p>
+    "!
+    "! @parameter io_response | <p class="shorttext synchronized" lang="en">REST Response</p>
+    METHODS handle_warnings
+      IMPORTING
+        !io_response     TYPE REF TO /iwcor/if_rest_response
+        !iv_content_type TYPE string .
+
+    "! <p class="shorttext synchronized" lang="en">Check if the URI contains a valid context token and language</p>
+    "!
+    "! <ul>
+    "! <li>Context Token via URL parameter sap-context-token</li>
+    "! <li>Language (if we have a context token) via URL parameter sap-language</li>
+    "! </ul>
+    "!
+    "! @parameter it_query_parameters  | <p class="shorttext synchronized" lang="en">URL Parameters</p>
+    "! @parameter ev_has_context_token | <p class="shorttext synchronized" lang="en">TRUE: contains a context token</p>
+    "! @parameter ev_has_language      | <p class="shorttext synchronized" lang="en">TRUE: contains a context token and the language</p>
+    "! @raising   /iwcor/cx_ds_error   | <p class="shorttext synchronized" lang="en">OData error</p>
+    METHODS has_context_token_and_language
+      IMPORTING
+        !it_query_parameters  TYPE tihttpnvp
+      EXPORTING
+        !ev_has_context_token TYPE abap_bool
+        !ev_has_language      TYPE abap_bool
+      RAISING
+        /iwcor/cx_ds_error .
+
+    "! <p class="shorttext synchronized" lang="en">Initialize Transaction Handler</p>
+    "!
+    "! @parameter iv_external_service_name | <p class="shorttext synchronized" lang="en">External Service Document Name</p>
+    "! @parameter iv_service_namespace     | <p class="shorttext synchronized" lang="en">Namespace</p>
+    "! @parameter iv_service_version       | <p class="shorttext synchronized" lang="en">Version of Meta Model Entity</p>
+    "! @parameter iv_request_id            | <p class="shorttext synchronized" lang="en">SCL Framework: Consumer Request ID</p>
+    "! @parameter iv_is_mdc                | <p class="shorttext synchronized" lang="en">TRUE if service is run as Mulit Destination Composition</p>
+    "! @parameter iv_system_alias          | <p class="shorttext synchronized" lang="en">SAP System Alias</p>
+    "! @parameter iv_base_url              | <p class="shorttext synchronized" lang="en">Base URL</p>
+    "! @parameter iv_consumer_type         | <p class="shorttext synchronized" lang="en">Consumer Type Code ID - used for BADI /IWFND/BD_MGW_RUNTIME</p>
+    "! @parameter iv_host_name             | <p class="shorttext synchronized" lang="en">http (virtual) host name</p>
+    "! @parameter iv_verbose_metadata      | <p class="shorttext synchronized" lang="en">Verbose Metadata</p>
+    "! @parameter it_all_request_params    | <p class="shorttext synchronized" lang="en">HTTP Framework Table - all request parameters</p>
+    "! @parameter iv_mapping_sid           | <p class="shorttext synchronized" lang="en">SAP System Alias</p>
+    "! @raising   /iwcor/cx_ds_error       | <p class="shorttext synchronized" lang="en">OData error</p>
+    METHODS initialize_transaction_manager
+      IMPORTING
+        !iv_external_service_name TYPE /iwfnd/med_mdl_service_grp_id
+        !iv_service_namespace     TYPE /iwfnd/med_mdl_namespace
+        !iv_service_version       TYPE /iwfnd/med_mdl_version DEFAULT 0001
+        !iv_request_id            TYPE /iwfnd/ifl_cons_requ_id
+        !iv_is_mdc                TYPE abap_bool
+        !iv_system_alias          TYPE /iwfnd/defi_system_alias
+        !iv_base_url              TYPE string
+        !iv_consumer_type         TYPE /iwfnd/cor_consumer_id
+        !iv_host_name             TYPE string
+        !iv_verbose_metadata      TYPE /iwfnd/mgw_verbose_metadata
+        !it_all_request_params    TYPE tihttpnvp
+        !iv_mapping_sid           TYPE /iwfnd/defi_system_alias OPTIONAL
+      RAISING
+        /iwcor/cx_ds_error .
+
+    "! <p class="shorttext synchronized" lang="en">OBSOLETE - Use the one in /IWFND/CL_SODATA_UTILS</p>
+    "!
+    "! @parameter io_request | <p class="shorttext synchronized" lang="en">REST Request</p>
+    METHODS negotiate_content_format
+      IMPORTING
+        !io_request              TYPE REF TO /iwcor/if_rest_request
+      RETURNING
+        VALUE(rv_content_format) TYPE string .
+
+    "! <p class="shorttext synchronized" lang="en">Set Metadata Read Info</p>
+    "!
+    "! @parameter io_context | <p class="shorttext synchronized" lang="en">OData Context</p>
+    METHODS set_metadata_read_info
+      IMPORTING
+        !io_context TYPE REF TO /iwcor/if_ds_cntxt .
+
+    "! <p class="shorttext synchronized" lang="en">Validates a backend context token</p>
+    "!
+    "! @raising   /iwfnd/cx_mgw_tech_exception | <p class="shorttext synchronized" lang="en">OData error</p>
+    METHODS validate_context_token
+      IMPORTING
+        !iv_backend_context_token TYPE string
+      RAISING
+        /iwfnd/cx_mgw_tech_exception .
+
+    "! <p class="shorttext synchronized" lang="en">Set OData info to ST22, SM04, other monitoring transactions</p>
+    "!
+    "! @parameter iv_namespace | <p class="shorttext synchronized" lang="en">Service Namespace</p>
+    "! @parameter iv_service_root  | <p class="shorttext synchronized" lang="en">Service root</p>
+    "! @parameter iv_external_name | <p class="shorttext synchronized" lang="en">External Service Document Name</p>
+    "! @parameter iv_version       | <p class="shorttext synchronized" lang="en">Version of Meta Model Entity</p>
+    "! @raising   /iwfnd/cx_med_mdl_access | <p class="shorttext synchronized" lang="en">Exception class for meta data access</p>
+    METHODS set_monitoring_info
+      IMPORTING
+        !iv_namespace     TYPE /iwfnd/med_mdl_namespace
+        !iv_service_root  TYPE string
+        !iv_external_name TYPE /iwfnd/med_mdl_service_grp_id
+        !iv_version       TYPE /iwfnd/med_mdl_version
+      RAISING
+        /iwfnd/cx_med_mdl_access .
+
+ENDCLASS.
+
+
+
+CLASS /IWFND/CL_SODATA_ROOT_HANDLER IMPLEMENTATION.
+
+
+  METHOD add_error_resolution.
+
+    CONSTANTS: co_utf8_double_quote  TYPE x VALUE '22',
+               co_utf8_colon         TYPE x VALUE '2C',
+               co_utf8_qopen         TYPE x VALUE '3C',
+               co_utf8_qclose        TYPE x VALUE '3E',
+               co_utf8_backslash     TYPE x VALUE '5C',
+               co_utf8_bracket_open  TYPE x VALUE '7B',
+               co_utf8_bracket_close TYPE x VALUE '7D'.
+
+    DATA: lv_offset                 TYPE i,
+          lv_length                 TYPE i,
+          lv_bracket_index          TYPE i,
+          lv_insert_offset          TYPE i,
+          lv_sign                   TYPE x,
+          lv_last_sign              TYPE x,
+          ls_innererror             TYPE /iwfnd/if_sodata_types=>innererror_s,
+          lo_entity                 TYPE REF TO /iwcor/if_rest_entity,
+          lv_error_message          TYPE string,
+          lv_error_response         TYPE xstring,
+          lv_gw_message             TYPE xstring,
+          lv_utf8_message           TYPE xstring,
+          lv_gw_innererror          TYPE xstring,
+          lv_utf8_innererror        TYPE xstring,
+          lv_xml_header             TYPE xstring,
+          lv_xml_error_end          TYPE xstring,
+          lv_json_error_beg         TYPE xstring,
+          lv_in_json_prop_or_string TYPE abap_bool,
+          lo_sxml_writer            TYPE REF TO cl_sxml_string_writer.
+
+
+**************************************************************************
+* If original error response of the OData lib doesn't contain innererror *
+* Inject this with the error resolution of gateway                       *
+**************************************************************************
+
+    " Get Error Resolution
+    /iwfnd/cl_sodata_utils=>set_error_resolution(
+      EXPORTING
+        io_sutil_runtime = io_sutil_runtime
+      CHANGING
+        cs_innererror    = ls_innererror
+    ).
+
+    " Save Error Message if Microhub is used
+    lo_entity = io_response->get_entity( ).
+    IF lo_entity IS NOT BOUND. EXIT. ENDIF.
+    lv_error_response = lo_entity->get_binary_data( ).
+    IF mv_use_micro_hub = abap_true.
+      lv_utf8_message = /iwfnd/cl_sutil_xml_helper=>transform_to_xstring( 'message' ).
+      SEARCH lv_error_response FOR lv_utf8_message IN BYTE MODE.
+      IF sy-subrc = 0.
+        lv_offset = sy-fdpos + 1.
+        lv_gw_message = lv_error_response+lv_offset.
+        SEARCH lv_gw_message FOR co_utf8_qclose IN BYTE MODE.
+        IF sy-subrc = 0.
+          lv_offset = sy-fdpos + 1.
+          lv_gw_message = lv_gw_message+lv_offset.
+          SEARCH lv_gw_message FOR co_utf8_qopen IN BYTE MODE.
+          IF sy-subrc = 0.
+            lv_gw_message = lv_gw_message(sy-fdpos).
+            lv_error_message = /iwfnd/cl_sutil_xml_helper=>transform_to_string( lv_gw_message ).
+            CALL FUNCTION '/IWFND/FM_MHUB_SET_ERROR_INFO'
+              EXPORTING
+                iv_error_message   = lv_error_message
+                iv_error_timestamp = ls_innererror-timestamp.
+          ENDIF.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+
+    " Check innererror in lib error response
+    lv_utf8_innererror = /iwfnd/cl_sutil_xml_helper=>transform_to_xstring( 'innererror' ).
+    SEARCH lv_error_response FOR lv_utf8_innererror IN BYTE MODE.
+    IF sy-subrc = 0. EXIT. ENDIF.
+
+    " Create GW innererror for XML or JSON
+    IF iv_content_type = /iwcor/if_rest_media_type=>gc_appl_xml.
+      lo_sxml_writer = cl_sxml_string_writer=>create( 1 ). "if_sxml=>co_xt_xml10
+      CALL TRANSFORMATION /iwfnd/st_error_reso_xml
+        SOURCE cs_innererror = ls_innererror
+        RESULT XML lo_sxml_writer.
+    ELSE.
+      lo_sxml_writer = cl_sxml_string_writer=>create( 4 ) . "if_sxml=>co_xt_json
+      CALL TRANSFORMATION /iwfnd/st_error_reso_json
+        SOURCE cs_innererror = ls_innererror
+        RESULT XML lo_sxml_writer.
+    ENDIF.
+
+    " Repair GW Innererror as a fragment
+    lv_gw_innererror = lo_sxml_writer->get_output( ).
+    IF iv_content_type = /iwcor/if_rest_media_type=>gc_appl_xml.
+      lv_xml_header = /iwfnd/cl_sutil_xml_helper=>transform_to_xstring( '<?xml version=' ).
+      IF xstrlen( lv_gw_innererror ) > 14 AND lv_gw_innererror(14) = lv_xml_header.
+        SEARCH lv_gw_innererror FOR co_utf8_qclose IN BYTE MODE.
+        IF sy-subrc <> 0. EXIT. ENDIF.
+        lv_offset = sy-fdpos + 1.
+        lv_gw_innererror = lv_gw_innererror+lv_offset.
+      ENDIF.
+    ELSE.
+      lv_length = xstrlen( lv_gw_innererror ) - 2.
+      lv_gw_innererror = lv_gw_innererror+1(lv_length).
+    ENDIF.
+
+    " Add Error Resolution to XML Response
+    IF iv_content_type = /iwcor/if_rest_media_type=>gc_appl_xml.
+      lv_xml_error_end = /iwfnd/cl_sutil_xml_helper=>transform_to_xstring( '</error>' ).
+      SEARCH lv_error_response FOR lv_xml_error_end IN BYTE MODE.
+      IF sy-subrc <> 0. EXIT. ENDIF.
+      lv_offset = sy-fdpos.
+      CONCATENATE lv_error_response(lv_offset)
+                  lv_gw_innererror
+                  lv_error_response+lv_offset
+        INTO lv_error_response IN BYTE MODE.
+
+      " Add Error Resolution to JSON Response
+    ELSE.
+      lv_json_error_beg = /iwfnd/cl_sutil_xml_helper=>transform_to_xstring( '"error"' ).
+      SEARCH lv_error_response FOR lv_json_error_beg IN BYTE MODE.
+      IF sy-subrc <> 0. EXIT. ENDIF.
+      lv_offset = sy-fdpos + xstrlen( lv_json_error_beg ).
+      SEARCH lv_error_response FOR co_utf8_bracket_open STARTING AT lv_offset IN BYTE MODE.
+      IF sy-subrc <> 0. EXIT. ENDIF.
+      lv_offset = sy-fdpos.
+      lv_length = xstrlen( lv_error_response ).
+      lv_bracket_index = 1.
+      lv_in_json_prop_or_string = abap_true. " We are in "error"
+      DO.
+        lv_offset = lv_offset + 1.
+        IF lv_offset > lv_length. EXIT. ENDIF.
+        lv_sign = lv_error_response+lv_offset(1).
+        IF lv_sign = co_utf8_double_quote.
+          " Double quote (") starts or ends a JSON property and string
+          " Brackets within the string must be ignored, as well as escaped double quotes!
+          IF lv_last_sign <> co_utf8_backslash.
+            IF lv_in_json_prop_or_string = abap_true.
+              lv_in_json_prop_or_string = abap_false.
+            ELSE.
+              lv_in_json_prop_or_string = abap_true.
+            ENDIF.
+          ENDIF.
+        ELSEIF lv_in_json_prop_or_string = abap_false.
+          " Handle brackets only if we're not in a JSON property and string
+          IF lv_sign = co_utf8_bracket_close.
+            lv_bracket_index = lv_bracket_index - 1.
+            IF lv_bracket_index = 1.
+              lv_insert_offset = lv_offset.
+            ELSEIF lv_bracket_index = 0.
+              EXIT.
+            ENDIF.
+          ELSEIF lv_sign = co_utf8_bracket_open.
+            lv_bracket_index = lv_bracket_index + 1.
+          ENDIF.
+        ENDIF.
+        lv_last_sign = lv_sign.
+      ENDDO.
+      IF lv_bracket_index <> 0. EXIT. ENDIF.
+      CONCATENATE lv_error_response(lv_insert_offset)
+                  co_utf8_colon
+                  lv_gw_innererror
+                  lv_error_response+lv_insert_offset
+        INTO lv_error_response IN BYTE MODE.
+    ENDIF.
+
+    " Set new error response
+    lo_entity->set_binary_data( lv_error_response ).
+
+  ENDMETHOD.
+
+
+  METHOD constructor.
+
+    CALL METHOD super->constructor
+      EXPORTING
+        io_svc_factory = io_svc_factory.
+
+* Create Batch Helper for Batch Processing
+    mo_batch_helper = /iwfnd/cl_mgw_batch_helper=>get_batch_helper( ).
+
+  ENDMETHOD.                    "constructor
+
+
+  METHOD convert_namespace.
+
+    IF iv_external_namespace IS NOT INITIAL.
+      rv_namespace = iv_external_namespace.
+      CONCATENATE '/' rv_namespace '/' INTO rv_namespace.
+      TRANSLATE rv_namespace TO UPPER CASE.
+    ENDIF.
+
+  ENDMETHOD.                    "CONVERT_NAMESPACE
+
+
+  METHOD dispatch.
+
+    DATA:
+      lo_config_util                TYPE REF TO /iwfnd/if_config_info,
+      lo_destin_finder              TYPE REF TO /iwfnd/cl_destin_finder,
+      lo_logger                     TYPE REF TO /iwfnd/cl_logger,
+      lo_med_info                   TYPE REF TO /iwfnd/if_med_info,
+      lo_metering                   TYPE REF TO /iwfnd/cl_metering_api,
+      lo_proc_dispatcher            TYPE REF TO /iwfnd/cl_sodata_proc_disptchr,
+      lo_service                    TYPE REF TO /iwcor/if_ds_svc,
+      lo_sutil_runtime              TYPE REF TO /iwfnd/cl_sutil_runtime,
+      lo_transaction_handler        TYPE REF TO /iwfnd/cl_transaction_handler,
+      ls_cached_request             TYPE /iwfnd/if_mgw_core_types=>ty_s_cached_request,
+      ls_metering_data              TYPE /iwfnd/s_metering_col,
+      ls_query_parameter            TYPE ihttpnvp,
+      ls_request_header             TYPE ihttpnvp,
+      ls_segment_param              TYPE ihttpnvp,
+      lt_placeholder_valuation      TYPE /iwfnd/if_mgw_core_types=>ty_t_placeholder_valuation,
+      lt_query_parameters           TYPE tihttpnvp,
+      lt_request_header             TYPE tihttpnvp,
+      lt_response_header            TYPE tihttpnvp,
+      lt_segment_params             TYPE tihttpnvp,
+      lt_uri_variable               TYPE /iwcor/cl_ds_uri_rec=>variable_t,
+      lv_accept_header              TYPE string,
+      lv_consumer_type              TYPE /iwfnd/cor_consumer_id,
+      lv_content_type               TYPE string,
+      lv_crp_allowed                TYPE abap_bool,
+      lv_do_call_metering           TYPE abap_bool,
+      lv_entity_set                 TYPE string,
+      lv_external_name              TYPE /iwfnd/med_mdl_service_grp_id,
+      lv_format                     TYPE string,
+      lv_has_context_token          TYPE abap_bool,
+      lv_has_context_token_language TYPE abap_bool,
+      lv_host_name                  TYPE string,
+      lv_http_method                TYPE string,
+      lv_is_cloud_system            TYPE abap_bool,
+      lv_is_excel_requested         TYPE abap_bool,
+      lv_is_mdc                     TYPE abap_bool,
+      lv_is_sap_system              TYPE abap_bool,
+      lv_mapping_sid                TYPE /iwfnd/defi_system_alias,
+      lv_meta_cache_enabled         TYPE abap_bool,
+      lv_namespace                  TYPE /iwfnd/med_mdl_namespace,
+      lv_perf_handle                TYPE i,
+      lv_request_id                 TYPE /iwfnd/ifl_cons_requ_id,
+      lv_resource_path              TYPE string,
+      lv_service_identifier         TYPE /iwfnd/med_mdl_srg_identifier,
+      lv_service_root               TYPE string,
+      lv_slug                       TYPE string,
+      lv_system_alias               TYPE /iwfnd/defi_system_alias,
+      lv_time_start                 TYPE i,
+      lv_time_stop                  TYPE i,
+      lv_uri_pattern                TYPE string,
+      lv_uri_recognized             TYPE abap_bool,
+      lv_value                      TYPE /iwfnd/med_mdl_info_value,
+      lv_verbose_metadata           TYPE /iwfnd/mgw_verbose_metadata,
+      lv_version                    TYPE /iwfnd/med_mdl_version,
+      lx_access_check               TYPE REF TO /iwfnd/cx_access_check,
+      lx_iwf_not_active             TYPE REF TO /iwfnd/cx_destin_finder,
+      lx_mdl_access                 TYPE REF TO /iwfnd/cx_med_mdl_access,
+      lo_exception                  TYPE REF TO /iwfnd/cx_mgw_tech_exception,
+      lv_exception_type             TYPE seoclsname.
+
+
+    CONSTANTS lc_default_version  TYPE /iwfnd/med_mdl_version VALUE 0001.
+
+
+
+*-get START time for Metering
+    GET RUN TIME FIELD lv_time_start.
+    lo_sutil_runtime = /iwfnd/cl_sutil_runtime=>get_instance( ).
+
+*-enable OData Trace in SUTIL Runtime if it is active
+    IF io_context->debug = abap_true.
+      lo_sutil_runtime->enable_odata_trace( ).
+    ENDIF.
+
+    lv_perf_handle = lo_sutil_runtime->performance_start( iv_agent = mc_agent ).
+
+    lo_transaction_handler = /iwfnd/cl_transaction_handler=>get_transaction_handler( ).
+
+*-get resource path - needed to check whether it is an opensearch description request
+    lv_resource_path = io_context->get_resource_path( ).
+
+*-set parameters - not exposed in read_entry method therefore tunnel via context
+    lt_query_parameters = io_request->get_uri_query_parameters( ).
+    io_context->set_parameter(
+      EXPORTING
+        iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-query_parameters
+        iv_value = lt_query_parameters ).
+
+*-prepare metering
+    io_context->set_parameter(
+      EXPORTING
+        iv_name  = /iwfnd/cl_metering_api=>gc_metering
+        iv_value = ls_metering_data ).
+
+*-set parameter - http method
+    lv_http_method = io_request->get_method( ).
+    io_context->set_parameter(
+      EXPORTING
+        iv_name  = /iwfnd/if_mgw_context=>gc_param_http_method
+        iv_value = lv_http_method ).
+
+*-set parameter - IFC Node Name - Hard coded as this class is only registered for ICF Node odata20 using Lib 1.0
+    io_context->set_parameter(
+      EXPORTING
+        iv_name  = /iwfnd/if_mgw_context=>gc_param_icf_node_name
+        iv_value = /iwfnd/cl_icf_access=>gcs_icf_node_names-lib_10 ).
+    lo_logger = /iwfnd/cl_logger=>get_logger( ).
+    lo_logger->set_communication_info( iv_icf_node = /iwfnd/cl_icf_access=>gcs_icf_node_names-lib_10 ).
+
+*- All request parameters being stored
+    lt_request_header = io_request->get_header_fields( ).
+    io_context->set_parameter(
+      EXPORTING
+        iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-all_parameters
+        iv_value = lt_request_header ).
+    SORT lt_request_header BY name.
+
+*-set parameter - HTTP header parameter for Accept-Language
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-accept_language BINARY SEARCH.
+    IF sy-subrc EQ 0.
+      io_context->set_parameter(
+        EXPORTING
+          iv_name  = /iwfnd/if_sodata_types=>gcs_cor_request_parameters-accept_language
+          iv_value = ls_request_header-value ).
+    ENDIF.
+
+*-slug header for media resources
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-slug_header BINARY SEARCH.
+    IF sy-subrc EQ 0 AND NOT ls_request_header-value IS INITIAL.
+      IF ls_request_header-value CS '%'.
+        " https://tools.ietf.org/html/rfc5023#section-9.7
+        lv_slug = cl_http_utility=>unescape_url( ls_request_header-value ).
+        IF cl_http_utility=>get_last_error( ) = 0 AND lv_slug IS NOT INITIAL.
+          " Use successfully decoded value
+          ls_request_header-value = lv_slug.
+        ENDIF.
+      ENDIF.
+      io_context->set_parameter(
+        EXPORTING
+          iv_name  = /iwfnd/if_sodata_types=>gcs_cor_request_parameters-slug_header
+          iv_value = ls_request_header-value ).
+    ENDIF.
+
+*-reapeatablitly header - triggering idempotent behavior - the date and time at which the request was first created.
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-repeatability BINARY SEARCH.
+    IF sy-subrc EQ 0 AND NOT ls_request_header-value IS INITIAL.
+      io_context->set_parameter(
+        EXPORTING
+          iv_name  = /iwfnd/if_sodata_types=>gcs_cor_request_parameters-repeatability
+          iv_value = ls_request_header-value ).
+    ENDIF.
+
+*-host header - sometimes used to do Routing (finding System Aliases) based on virtual host names.
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-host BINARY SEARCH.
+    IF ( sy-subrc EQ 0 AND NOT ls_request_header-value IS INITIAL ) OR mo_batch_helper->mv_batch = abap_true.
+      IF mo_batch_helper->mv_batch = abap_true.
+        lv_host_name = lo_transaction_handler->get_host_name( ).
+      ELSE.
+        lv_host_name = ls_request_header-value.
+      ENDIF.
+      io_context->set_parameter(
+        EXPORTING
+          iv_name  = /iwfnd/if_sodata_types=>gcs_cor_request_parameters-host
+          iv_value = lv_host_name
+      ).
+    ENDIF.
+
+* Check the segment paramters
+    io_context->get_service_segment_parameter(
+      IMPORTING
+        et_parameter = lt_segment_params ).
+    LOOP AT lt_segment_params INTO ls_segment_param.
+      CASE ls_segment_param-name.
+        WHEN /iwfnd/if_sodata_types=>gcs_segment_parameters-multi_destin_comp.
+          lv_is_mdc = abap_true.
+        WHEN /iwfnd/if_sodata_types=>gcs_segment_parameters-multi_destin_origin.
+          lv_system_alias = ls_segment_param-value.
+        WHEN /iwfnd/if_sodata_types=>gcs_segment_parameters-version.
+          lv_version = ls_segment_param-value.
+        WHEN /iwfnd/if_sodata_types=>gcs_segment_parameters-consumer.
+          lv_consumer_type = ls_segment_param-value.
+      ENDCASE.
+    ENDLOOP.
+
+    IF lv_version IS INITIAL.
+      lv_version = lc_default_version.
+    ENDIF.
+
+*-retrieve service document name and namespace from context which is set by oData lib
+    lv_external_name = io_context->get_service_name( ).
+
+*-Namespace
+    lv_namespace     = io_context->get_service_namespace( ).
+
+*-Service Root
+    lv_service_root  = io_context->get_service_root_absolute( ).
+
+*-convert external representation of namespace to abap like namespace format e.g.
+*-URI path segment iwfnd to /IWFND/
+    lv_namespace = convert_namespace( iv_external_namespace = lv_namespace ).
+
+*-Set root handler context
+    mv_service_name = lv_external_name.
+    mv_service_namespace = lv_namespace.
+    mv_service_version = lv_version.
+
+*-Accept header (to check crp and prepare xlsx)
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-accept BINARY SEARCH.
+    IF sy-subrc EQ 0.
+      lv_accept_header = ls_request_header-value.
+    ENDIF.
+    lv_format = io_request->get_uri_query_parameter( iv_name = '$format' ).
+
+*-Request ID
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-request_id BINARY SEARCH.
+    IF sy-subrc EQ 0.
+      lv_request_id = ls_request_header-value.
+    ENDIF.
+
+* Temporary version - to be synced with lib
+*-verbose flag for metadata
+    READ TABLE lt_query_parameters
+      WITH TABLE KEY name = /iwfnd/if_sodata_types=>gcs_uri_parameters-sap_documentation
+      INTO ls_query_parameter.
+
+    IF ( sy-subrc = 0 ).
+      TRANSLATE ls_query_parameter-value TO LOWER CASE. "needed because heading%2Cquickinfo is also valid
+      IF ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-all.
+        lv_verbose_metadata = /iwfnd/if_mgw_core_types=>gcs_verbose_metadata-all.
+      ELSEIF ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-heading_quickinfo_encoded OR
+             ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-quickinfo_heading_encoded OR
+             ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-quickinfo_heading   OR
+             ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-heading_quickinfo.
+        lv_verbose_metadata = /iwfnd/if_mgw_core_types=>gcs_verbose_metadata-label_heading_quickinfo.
+      ELSEIF ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-none.
+
+      ELSEIF ls_query_parameter-value = /iwfnd/if_sodata_types=>gcs_uri_param_sap_docu_values-all_as_markdown.
+        lv_verbose_metadata = /iwfnd/if_mgw_core_types=>gcs_verbose_metadata-all_as_markdown.
+      ELSE.
+        " TODO raise exception -> "Only all, none and heading/quickinfo supported"
+      ENDIF.
+    ENDIF.
+
+
+*   Find the backend context token relevant query parameter name 'sap-context-token'
+    has_context_token_and_language(
+      EXPORTING
+        it_query_parameters  = lt_query_parameters
+      IMPORTING
+        ev_has_context_token = lv_has_context_token
+        ev_has_language      = lv_has_context_token_language ).
+
+    IF ( lv_has_context_token = abap_true ).
+      io_context->set_parameter(
+          iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-has_context_token
+          iv_value = abap_true ).
+
+      IF ( lv_has_context_token_language = abap_true ).
+        io_context->set_parameter(
+            iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-has_context_token_language
+            iv_value = abap_true ).
+      ENDIF.
+    ENDIF.
+
+
+    "Unescape
+    IF lv_resource_path CS '%'.
+      lv_resource_path  = cl_http_utility=>unescape_url( lv_resource_path ).
+    ENDIF.
+
+    IF lv_resource_path = gc_metadata.
+        " Remove Host information in metadata
+*-Service Root
+       lv_service_root  = io_context->get_service_root( ).
+
+      IF lv_verbose_metadata IS INITIAL.
+        lv_verbose_metadata = /iwfnd/if_mgw_core_types=>gcs_verbose_metadata-label.
+      ENDIF.
+
+*-value list metadata
+      READ TABLE lt_query_parameters
+        WITH TABLE KEY name = /iwfnd/if_sodata_types=>gcs_uri_parameters-value_list
+        INTO ls_query_parameter.
+
+      IF ( sy-subrc = 0 ).
+        io_context->set_parameter(
+          iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-value_list
+          iv_value = ls_query_parameter-value ).
+      ENDIF.
+
+    ELSE.
+
+      " check if cached request processing is possible
+      IF lo_transaction_handler->is_co_deployment_scenario( ) EQ abap_true.
+        " in case of $batch: the processor determines whether the request may use CRP
+        IF mo_batch_helper->mv_batch = abap_true.
+          lv_crp_allowed = mo_batch_helper->is_independent_read( ).
+        ELSE.
+          lv_crp_allowed = abap_true.
+        ENDIF.
+
+        IF lv_crp_allowed EQ abap_true.
+          " cached request processing returns JSON responses only
+          lv_crp_allowed = /iwfnd/cl_sodata_proc_disptchr=>validate_requested_format(
+              iv_required_format = /iwfnd/if_sodata_types=>gcs_formats-json_format
+              iv_header_accept   = lv_accept_header
+              iv_format          = lv_format ).
+        ENDIF.
+
+        IF lv_crp_allowed EQ abap_true.
+          lo_config_util = /iwfnd/cl_config_info=>get_config_provider( ).
+          lo_config_util->get_boolean_parameter(
+            EXPORTING
+              iv_name  = /iwfnd/if_config_info=>gc_meta_data_cache_enabled
+            IMPORTING
+              ev_value = lv_meta_cache_enabled ).
+          IF lv_meta_cache_enabled EQ abap_false.
+            lv_crp_allowed = abap_false.
+          ENDIF.
+        ENDIF.
+
+      ENDIF.
+
+      IF lv_crp_allowed EQ abap_true.
+
+        /iwcor/cl_ds_uri_facade=>recognize_uri(
+          EXPORTING
+            iv_resource_path     = lv_resource_path
+            it_query_parameter   = lt_query_parameters
+          IMPORTING
+            ev_uri_pattern_short = lv_uri_pattern
+            et_variables         = lt_uri_variable
+            ev_success           = lv_uri_recognized ).
+
+        IF lv_uri_recognized EQ abap_true.
+
+          io_context->set_parameter(
+            EXPORTING
+              iv_name  = /iwfnd/if_mgw_context=>gc_param_uri_pattern
+              iv_value = lv_uri_pattern ).
+
+          IF NOT mo_cr_handler IS BOUND.
+            CREATE OBJECT mo_cr_handler.
+          ENDIF.
+
+          mo_cr_handler->read_request(
+            EXPORTING
+              iv_service_namespace = lv_namespace
+              iv_service_name      = mv_service_name
+              iv_service_version   = mv_service_version
+              iv_uri_pattern       = lv_uri_pattern
+            IMPORTING
+              es_cached_request    = ls_cached_request ).
+
+          IF NOT ls_cached_request IS INITIAL.
+            " cache hit
+            mo_cr_handler->create_placeholder_valuation(
+              EXPORTING
+                it_variable              = lt_uri_variable
+                it_placeholder_info      = ls_cached_request-request_info-placeholder_info
+              IMPORTING
+                et_placeholder_valuation = ls_cached_request-placeholder_valuation ).
+            ls_cached_request-process_info-base_url = lv_service_root.
+          ELSE.
+            " no cache hit -> fill placeholder valuation for fixed placeholders
+            " like skip, top, inlinecount, skiptoken
+            mo_cr_handler->create_placeholder_valuation(
+              EXPORTING
+                it_variable              = lt_uri_variable
+              IMPORTING
+                et_placeholder_valuation = lt_placeholder_valuation ).
+            io_context->set_parameter(
+             EXPORTING
+               iv_name  = /iwfnd/if_mgw_context=>gc_param_placeholder_valuation
+               iv_value = lt_placeholder_valuation ).
+          ENDIF.
+        ENDIF.
+      ENDIF.
+
+    ENDIF.
+
+*   In a ;mo request a client can send the 'sap-sid' header containing a SID.
+*   This SID has to be mapped to a valid corresponding System Alias and returned to the client
+*   in the http-header 'sap-system'.
+    IF lv_is_mdc EQ abap_true.
+      READ TABLE lt_request_header INTO ls_request_header
+        WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-sap_sid BINARY SEARCH.
+      IF sy-subrc EQ 0.
+        lv_mapping_sid = ls_request_header-value.
+      ENDIF.
+    ENDIF.
+
+*-Excel Part I (If the requested format is Excel we need the label / heading information - hence we need the complete metadata
+    READ TABLE lt_request_header INTO ls_request_header
+      WITH KEY name = /iwfnd/if_sodata_types=>gcs_cor_request_parameters_lc-query_string BINARY SEARCH.
+    IF sy-subrc EQ 0.
+      IF ( ls_request_header-value CS /iwfnd/if_sodata_types=>gcs_formats-xlsx_format ) OR
+         ( lv_accept_header CS 'spreadsheetml' ).                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+        lv_is_excel_requested = abap_true.
+        lv_verbose_metadata   = /iwfnd/if_mgw_core_types=>gcs_verbose_metadata-label_heading_quickinfo.
+      ENDIF.
+    ENDIF.
+
+* Initialize Transaction Manger. It is closed at the end of this method and in method HANDLE_ERROR
+    initialize_transaction_manager(
+      EXPORTING
+        iv_external_service_name = lv_external_name
+        iv_service_namespace     = lv_namespace
+        iv_service_version       = lv_version
+        iv_request_id            = lv_request_id
+        iv_is_mdc                = lv_is_mdc
+        iv_system_alias          = lv_system_alias
+        iv_mapping_sid           = lv_mapping_sid
+        iv_consumer_type         = lv_consumer_type
+        iv_base_url              = lv_service_root
+        iv_host_name             = lv_host_name
+        iv_verbose_metadata      = lv_verbose_metadata
+        it_all_request_params    = lt_request_header ).
+
+*-if an exeption was raised in http handler it will be processed here
+    IF mo_http_handler_exception IS BOUND.
+
+      lo_exception = mo_http_handler_exception.
+      CLEAR mo_http_handler_exception. "need to clear the exception - else the exception would remain in softstate mode during the whole session
+
+      IF mv_http_handler_exception_type IS NOT INITIAL.
+        lv_exception_type = mv_http_handler_exception_type.
+        CLEAR mv_http_handler_exception_type.
+        /iwfnd/cx_sodata=>raise_cor_exception(
+                   EXPORTING
+                     ix_previous       = lo_exception
+                     iv_exception_type = lv_exception_type ).
+      ELSE.
+        /iwfnd/cx_sodata=>raise_cor_exception(
+           EXPORTING
+             ix_previous       = lo_exception
+             iv_exception_type = /iwfnd/cx_sodata=>gcs_cor_exceptions-server_internal_error ).
+      ENDIF.
+    ENDIF.
+
+*-Excel part II ( If the requested format is Excel we need the label / heading information - hence we need the complete metadata
+    lo_transaction_handler->set_is_excel_requested( lv_is_excel_requested ).
+
+
+* Logging
+    mv_log_handle = lo_logger->log_step_init(
+        iv_msg_id        = '/IWFND/CM_CONSUMER'
+        iv_msg_number    = 120  " Lib 1.0 - Dispatcher started
+        iv_agent         = /iwfnd/if_sodata_types=>gc_sodata_handler ).
+
+
+*-Check whether Gateway is active (not for Microhub or Batch Operations)
+    mv_use_micro_hub = lo_transaction_handler->get_is_micro_hub( ).
+    IF mv_use_micro_hub = abap_false OR mo_batch_helper->mv_batch IS INITIAL.
+      TRY.
+          lo_destin_finder = /iwfnd/cl_destin_finder=>get_destination_finder( ).
+          lo_destin_finder->check_iwf_is_active( ).
+        CATCH /iwfnd/cx_destin_finder INTO lx_iwf_not_active.
+          /iwfnd/cx_sodata=>raise_cor_exception(
+            EXPORTING
+              ix_previous       = lx_iwf_not_active
+              iv_exception_type = /iwfnd/cx_sodata=>gcs_cor_exceptions-server_internal_error ).
+      ENDTRY.
+    ENDIF.
+
+
+*-perform authority check
+    TRY.
+        lv_service_identifier = lo_transaction_handler->get_service_identifier( ).
+        IF lv_service_identifier IS INITIAL.
+          lv_service_identifier = /iwfnd/cl_med_exploration=>get_service_id_by_parts(
+              iv_namespace     = lv_namespace
+              iv_external_name = lv_external_name
+              iv_version       = lv_version  ).
+        ENDIF.
+
+        " Authority check (not for Microhub or Batch Operations)
+        " For the catalog service we do the authority check in the hub "DPC" /IWFND/CL_MGW_MED_CATALOG request specific
+        IF  mv_use_micro_hub = abap_false
+        AND mo_batch_helper->mv_batch IS INITIAL
+        AND lv_service_identifier <> /iwfnd/cl_mgw_inst_man=>gcs_service_ids-catalog_service_2
+        AND lv_resource_path <> gc_metadata.
+          /iwfnd/cl_access_permission=>check_service_access( iv_service_identifier = lv_service_identifier ).
+        ENDIF.
+
+      CATCH /iwfnd/cx_med_mdl_access INTO lx_mdl_access.
+        CREATE OBJECT lx_access_check
+          EXPORTING
+            previous                = lx_mdl_access
+            textid                  = /iwfnd/cx_access_check=>/iwfnd/int_metadata_error
+            m_service_external_name = lv_external_name
+            m_service_version       = lv_version
+            m_service_name_space    = lv_namespace.
+
+        /iwfnd/cx_sodata=>raise_cor_exception(
+          EXPORTING
+            ix_previous       = lx_access_check
+            iv_exception_type = /iwfnd/cx_sodata=>gcs_cor_exceptions-client_forbidden ).
+
+      CATCH /iwfnd/cx_access_check INTO lx_access_check.
+        /iwfnd/cx_sodata=>raise_cor_exception(
+          EXPORTING
+            ix_previous       = lx_access_check
+            iv_exception_type = /iwfnd/cx_sodata=>gcs_cor_exceptions-client_forbidden ).
+    ENDTRY.
+
+*-initialize resource manager - after initialization of transaction manager - otherwise logger isn't initialized
+    TRY.
+        /iwfnd/cl_resource_manager=>initialize( iv_url = lv_service_root ).
+      CATCH /iwfnd/cx_resource_manager.
+    ENDTRY.
+
+*----------------------------------------------------------------*
+*-Do the real dispatching and then the processing of the request-*
+*----------------------------------------------------------------*
+
+*-check whether it is open search request
+    FIND REGEX mv_opensearch_regex IN lv_resource_path IGNORING CASE SUBMATCHES lv_entity_set.
+    IF sy-subrc EQ 0.
+      lo_service = mo_svc_factory->create_service( iv_qualified_service_name ).
+      io_context->set_object( iv_name = gc_object_service io_object = lo_service ).
+      lo_proc_dispatcher ?= lo_service->get_processor( io_context ).
+      lo_proc_dispatcher->process_opensearch_description(
+        EXPORTING
+          iv_entity_set   = lv_entity_set
+          io_request      = io_request
+          io_response     = io_response
+          io_context      = io_context ).
+    ELSE.
+*---set the request type - only differentiate between metadata and non-metadata requests. required for triggering
+*---cache handshake for metadata document and service document and not for payload. The processor type is set
+*---by the lib afterwards but this happens too late as metadata is required for uri parsing. So this is only to identify metadate request.
+
+      IF NOT ls_cached_request IS INITIAL AND
+        mo_cr_handler IS BOUND.
+        lo_transaction_handler->set_is_crp( ).
+
+        dispatch_cached_request(
+          EXPORTING
+            is_cached_request = ls_cached_request
+            io_request        = io_request
+            io_response       = io_response
+            io_context        = io_context ).
+
+      ELSE.
+
+        set_metadata_read_info( io_context ).
+
+* Set service attributes to the user session
+        TRY.
+            set_monitoring_info(
+              EXPORTING
+                iv_namespace             = lv_namespace
+                iv_service_root          = lv_service_root
+                iv_external_name         = lv_external_name
+                iv_version               = lv_version ).
+
+          CATCH /iwfnd/cx_med_mdl_access INTO lx_mdl_access.
+            /iwfnd/cx_sodata=>raise_cor_exception(
+              EXPORTING
+                ix_previous       = lx_mdl_access
+                iv_exception_type = /iwfnd/cx_sodata=>gcs_cor_exceptions-server_internal_error ).
+
+        ENDTRY.
+
+        super->dispatch(
+          EXPORTING
+            iv_qualified_service_name = iv_qualified_service_name
+            io_request                = io_request
+            io_response               = io_response
+            io_context                = io_context ).
+
+      ENDIF.
+
+    ENDIF.
+
+*-Write Header information back into the response
+    io_context->get_parameter(
+      EXPORTING
+        iv_name  =  /iwfnd/if_sodata_types=>gcs_cor_request_parameters-http_header
+      IMPORTING
+        ev_value =  lt_response_header ).
+    IF lt_response_header IS NOT INITIAL.
+      io_response->set_header_fields( lt_response_header ).
+    ENDIF.
+
+    IF lv_resource_path = '/$batch'.
+      " Normally handled in /iwfnd/cl_sodata_utils=>add_common_response_headers
+      io_response->set_header_field(
+        EXPORTING
+          iv_name  = /iwfnd/if_sodata_types=>gcs_cor_response_parameters-cache_control
+          iv_value = /iwfnd/if_sodata_types=>gcs_cor_response_parameters_va-no_cache ).
+    ENDIF.
+
+    IF lv_resource_path NE '/$metadata'.
+*    -Write Warnings from the BEP into http header "X-SAP-Message"
+      lv_content_type = /iwfnd/cl_sodata_utils=>negotiate_content_format( io_request = io_request ).
+      /iwfnd/cl_sodata_utils=>handle_warnings(
+        io_response          = io_response
+        iv_content_type      = lv_content_type
+        iv_service_name      = lv_external_name
+        iv_service_namespace = lv_namespace
+        iv_service_version   = lv_version  ).
+    ENDIF.
+
+*-write metering
+    lv_do_call_metering = /iwfnd/cl_sutil_runtime=>is_metering_active( ).
+    IF ( lv_do_call_metering = abap_false ).
+      "We meter without statistics - but not for cloud and SAP systems
+      lv_is_cloud_system = /iwbep/cl_cts_util=>is_cloud_system( ).
+      lv_is_sap_system = /iwfnd/cl_sutil_runtime=>is_sap_system( ).
+      IF (  lv_is_cloud_system = abap_false AND lv_is_sap_system = abap_false ).
+        lv_do_call_metering = abap_true.
+      ENDIF.
+    ENDIF.
+
+    io_context->get_parameter(
+      EXPORTING
+        iv_name  = /iwfnd/cl_metering_api=>gc_metering
+      IMPORTING
+        ev_value = ls_metering_data ).
+
+    IF ls_metering_data IS NOT INITIAL.
+      "if backend service name / version is not available take it from the hub
+      lo_med_info = /iwfnd/cl_med_info=>get_service_info_provider( lv_service_identifier ).
+      lo_med_info->get_parameter(
+        EXPORTING
+          iv_name  = /iwfnd/if_med_info=>gcs_med_service_info_name-backend_service_name
+        IMPORTING
+          ev_value = lv_value
+      ).
+      IF lv_value IS INITIAL.
+        ls_metering_data-tech_srv_name = lv_external_name.
+        TRANSLATE ls_metering_data-tech_srv_name TO UPPER CASE.
+      ELSE.
+        ls_metering_data-tech_srv_name = lv_value.
+      ENDIF.
+
+      lo_med_info->get_parameter(
+        EXPORTING
+          iv_name  = /iwfnd/if_med_info=>gcs_med_service_info_name-backend_service_version
+        IMPORTING
+          ev_value = lv_value
+      ).
+      IF lv_value IS INITIAL.
+        ls_metering_data-tech_srv_version = lv_version.
+      ELSE.
+        ls_metering_data-tech_srv_version = lv_value.
+      ENDIF.
+
+      ls_metering_data-namespace = lv_namespace.
+
+      READ TABLE lt_request_header INTO ls_request_header
+        WITH KEY name = '~request_uri'.
+      IF sy-subrc = 0.
+        ls_metering_data-request_address = ls_request_header-value.
+      ELSE.
+        ls_metering_data-request_address = lv_service_root.
+      ENDIF.
+
+      me->get_payload_sizes(
+        IMPORTING
+          ev_request_size  = ls_metering_data-request_size
+          ev_response_size = ls_metering_data-xml_size ).
+
+      ls_metering_data-consumer_type = io_request->get_header_field( /iwfnd/if_sodata_types=>gcs_cor_request_parameters-user_agent ).
+      IF ls_metering_data-consumer_type IS INITIAL.
+        ls_metering_data-consumer_type = mo_batch_helper->get_user_agent( ).
+      ENDIF.
+      GET RUN TIME FIELD lv_time_stop.
+      ls_metering_data-duration = lv_time_stop - lv_time_start.
+
+      IF mo_batch_helper->mv_batch = abap_false.
+        " Write the statistics to STAD only for the whole $batch request and not the individual requests in it
+        " (the statistics for the individual requests are not correct because some values are computed also
+        "  with values from previous requests - see /IWFND/CL_SUTIL_RUNTIME=>UPDATE_SAPSTAT_INFO,
+        "  e.g. ms_sapstat_info-gwbe, ms_sapstat_info-gwapp, ms_sapstat_info-gwnongw)
+        /iwfnd/cl_sutil_runtime=>add_gw_statistics_to_stad( is_metering   = ls_metering_data
+                                                            iv_time_start = lv_time_start ).
+      ENDIF.
+
+      IF ( lv_do_call_metering = abap_true ).
+        lo_metering = /iwfnd/cl_metering_api=>get_metering_api( ).
+        lo_metering->register_operation(
+          EXPORTING
+            is_data        = ls_metering_data
+            iv_is_write_db = abap_false ).
+
+      ENDIF.
+    ENDIF.
+
+*-Logging
+    lo_logger->log_step_completion(
+        iv_msg_type      = /iwfnd/cl_logger=>info
+        iv_msg_id        = '/IWFND/CM_CONSUMER'
+        iv_msg_number    = 121  " Lib 1.0 - Dispatcher finished succesfully
+        iv_agent         = /iwfnd/if_sodata_types=>gc_sodata_handler
+        iv_msg_handle    = mv_log_handle ).
+
+    lo_sutil_runtime->performance_stop( lv_perf_handle ).
+
+*-get Performance Trace Data from SUTIL and write to OData Trace if it is active
+    IF io_context->debug = abap_true.
+      fill_odata_trace(
+        EXPORTING
+          io_context       = io_context
+          io_sutil_runtime = lo_sutil_runtime ).
+    ENDIF.
+
+*-finalize transaction handler - Otherwise closed in method HANDLE_ERROR
+*-Only if not in Batch Mode
+    IF mo_batch_helper->mv_batch = abap_false AND mv_use_micro_hub = abap_false.
+      finalize_transaction_handler( ).
+    ENDIF.
+
+  ENDMETHOD.                    "dispatch
+
+
+  METHOD dispatch_cached_request.
+
+    DATA lv_value                    TYPE string.
+    DATA lv_service_version          TYPE string.
+    DATA lv_max_data_service_version TYPE string.
+    DATA lv_req_data_service_version TYPE string.
+    DATA lv_current_version          TYPE string.
+
+    ASSERT mo_cr_handler IS BOUND.
+
+    "@todo - only if read request is part of the first block of read requests
+    "in $batch
+    IF NOT mo_batch_helper IS BOUND.
+      mo_batch_helper = /iwfnd/cl_mgw_batch_helper=>get_batch_helper( ).
+    ENDIF.
+    IF mo_batch_helper->mv_batch EQ abap_true.
+      mo_batch_helper->batch_remove_operation( ).
+    ENDIF.
+
+    " Get MaxDataServiceVersion
+    lv_value = io_request->get_header_field( 'MaxDataServiceVersion' ).
+    IF lv_value IS NOT INITIAL.
+      FIND REGEX '^([[:digit:]]+\.[[:digit:]]+)(?:;.*)?$' IN lv_value SUBMATCHES lv_max_data_service_version.
+      IF sy-subrc NE 0.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_version_error
+          EXPORTING
+            textid  = /iwcor/cx_ds_version_error=>version_cannot_be_parsed
+            version = lv_value.
+      ENDIF.
+    ENDIF.
+
+    " Get DataServiceVersion
+    lv_value = io_request->get_header_field( 'DataServiceVersion' ).
+    IF lv_value IS NOT INITIAL.
+      FIND REGEX '^([[:digit:]]+\.[[:digit:]]+)(?:;.*)?$' IN lv_value SUBMATCHES lv_req_data_service_version.
+      IF sy-subrc NE 0.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_version_error
+          EXPORTING
+            textid  = /iwcor/cx_ds_version_error=>version_cannot_be_parsed
+            version = lv_value.
+      ENDIF.
+    ENDIF.
+
+    " currently services only support 2.0
+    " 3.0 is never set; 4.0 implemented differently
+    lv_service_version = /iwcor/if_ds_edm=>gc_data_service_version_20.
+    handle_data_service_version_20(
+      EXPORTING
+        io_context                   = io_context
+      CHANGING
+        cv_service_version           = lv_service_version
+        cv_req_data_service_version  = lv_req_data_service_version
+        cv_max_data_service_version  = lv_max_data_service_version ).
+
+    " cached request handling
+    mo_cr_handler->handle_rest_request(
+      EXPORTING
+        is_cached_request  = is_cached_request
+        io_request         = io_request
+        io_response        = io_response
+        io_context         = io_context ).
+
+    " Set DataServiceVersion response header
+    lv_current_version = io_response->get_header_field( 'DataServiceVersion' ).
+    IF lv_current_version IS INITIAL OR lv_service_version >= /iwcor/if_ds_edm=>gc_data_service_version_30.
+      io_response->set_header_field( iv_name = 'DataServiceVersion' iv_value = lv_service_version ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD fill_odata_trace.
+
+    TYPES:
+      BEGIN OF ty_s_runtime_measurement,
+        time_start TYPE i,
+        time_stop  TYPE i,
+        classname  TYPE string,
+        method     TYPE string,
+      END OF ty_s_runtime_measurement .
+
+    DATA: ls_sutil_perf_data      TYPE /iwfnd/sutil_perf_detail,
+          lt_sutil_perf_data      TYPE /iwfnd/sutil_perf_detail_t,
+          ls_runtime_measurement  TYPE ty_s_runtime_measurement,
+          ld_runtime_measurements TYPE REF TO data.
+
+    FIELD-SYMBOLS: <runtime_measurements> TYPE SORTED TABLE.
+
+
+* Get SUTIL Performance Trace Data
+    lt_sutil_perf_data = io_sutil_runtime->performance_get_data( ).
+
+* And write to OData Trace
+    io_context->get_parameter(
+      EXPORTING
+        iv_name = 'runtime_measurements'                    "#EC NOTEXT
+      IMPORTING
+        ev_value = ld_runtime_measurements
+    ).
+    IF ld_runtime_measurements IS BOUND.
+      ASSIGN ld_runtime_measurements->* TO <runtime_measurements>.
+      LOOP AT lt_sutil_perf_data INTO ls_sutil_perf_data.
+        ls_runtime_measurement-classname  = ls_sutil_perf_data-source_class.
+        ls_runtime_measurement-method     = ls_sutil_perf_data-source_method.
+        ls_runtime_measurement-time_start = ls_sutil_perf_data-time_start.
+        ls_runtime_measurement-time_stop  = ls_sutil_perf_data-time_stop.
+        INSERT ls_runtime_measurement INTO TABLE <runtime_measurements>.
+      ENDLOOP.
+    ENDIF.
+
+  ENDMETHOD.                    "fill_odata_trace
+
+
+  METHOD finalize_transaction_handler.
+
+    DATA: lo_transaction_handler TYPE REF TO /iwfnd/cl_transaction_handler.
+
+    lo_transaction_handler = /iwfnd/cl_transaction_handler=>get_transaction_handler( ).
+
+* initalize transaction handler
+    lo_transaction_handler->finalize( iv_is_bud_data_processed = abap_true ).
+
+  ENDMETHOD.                    "FINALIZE_TRANSACTION_HANDLER
+
+
+  METHOD get_batch_helper.
+
+    ro_batch_helper = me->mo_batch_helper.
+
+  ENDMETHOD.
+
+
+  METHOD get_external_service_name.
+
+    me->resolve_service(
+    EXPORTING
+      io_request              = io_request  " Request
+      io_context              = io_context  " Context
+    IMPORTING
+      ev_service_namespace    = ev_service_namespace
+      ev_service_name         = ev_service_name         " Service name
+      ev_service_root         = ev_service_root
+      ev_service_segment_data = ev_service_segment_data
+      ev_resource_path        = ev_resource_path
+  ).
+
+  ENDMETHOD.
+
+
+  METHOD get_payload_sizes.
+
+    DATA: lo_http_server TYPE REF TO if_http_server.
+
+
+    " Get HTTP Server Entity
+    CALL FUNCTION 'HTTP_GET_CURRENT_SERVER_CB'
+      IMPORTING
+        server_cb = lo_http_server
+      EXCEPTIONS
+        OTHERS    = 0.
+    IF lo_http_server IS NOT BOUND. EXIT. ENDIF.
+
+    /iwfnd/cl_sodata_utils=>get_payload_sizes(
+      EXPORTING
+        io_request       = lo_http_server->request
+        io_response      = lo_http_server->response
+      IMPORTING
+        ev_request_size  = ev_request_size
+        ev_response_size = ev_response_size
+    ).
+
+  ENDMETHOD.
+
+
+  METHOD get_root_handler.
+
+    CREATE OBJECT ro_root_handler
+      EXPORTING
+        io_svc_factory = io_svc_factory.
+
+  ENDMETHOD.                    "get_root_handler
+
+
+  METHOD get_script_name_expanded.
+    DATA: ld_value       TYPE REF TO string,
+          lv_script_name TYPE string.
+
+    " script name
+    CLEAR ld_value.
+    ld_value ?= io_lib_context->get_parameter_reference( 'script_name' ). "#EC NOTEXT
+    IF ld_value IS BOUND.
+      lv_script_name = ld_value->*.
+    ELSE.
+      lv_script_name = io_lib_request->get_header_field( if_http_header_fields_sap=>script_name ).
+    ENDIF.
+
+    " Read name first from context and then from request ($batch).
+    " script name expanded
+    CLEAR ld_value.
+    ld_value ?= io_lib_context->get_parameter_reference( 'script_name_expanded' ). "#EC NOTEXT
+    IF ld_value IS BOUND.
+      rv_script_name_expanded = ld_value->*.
+    ELSE.
+      rv_script_name_expanded = io_lib_request->get_header_field( if_http_header_fields_sap=>script_name_expanded ).
+      IF rv_script_name_expanded IS INITIAL.
+        rv_script_name_expanded = lv_script_name.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD handle_conditions.
+
+    DATA: lo_internal_error TYPE REF TO /iwcor/cx_ds_internal_error,
+          lo_not_modified   TYPE REF TO /iwcor/cx_ds_not_modified.
+
+    DATA:
+      lo_processor  TYPE REF TO /iwcor/if_ds_processor,
+      ls_conditions TYPE /iwcor/rest_conditions,
+      lv_method     TYPE string,
+      lo_uri        TYPE REF TO /iwcor/if_ds_uri.
+
+    DATA: lv_gwbep_version TYPE numc3.
+
+    lv_gwbep_version = /iwfnd/cl_mgw_util_versions=>get_gwbep_version( ).
+
+    TRY.
+
+        IF lv_gwbep_version >= '009'.
+
+          " http method
+          lv_method = io_request->get_method( ).
+
+          " conditional handling will be only overwritten for PUT, MERGE, PATCH and DELETE;
+          " add: POST for FI w/ eTag handling, direct request or as batch operation
+          " (avoid default eTag handling of OData library changing request to GET)
+          IF lv_method = /iwcor/if_rest_request=>gc_method_put OR
+             lv_method = /iwcor/if_rest_request=>gc_method_delete OR
+             lv_method = /iwcor/if_rest_request=>gc_method_merge OR
+             lv_method = /iwcor/if_rest_request=>gc_method_patch OR
+             lv_method = /iwcor/if_rest_request=>gc_method_post.
+
+            " extract conditions from request
+            ls_conditions = /iwcor/cl_rest_cond_utils=>get_conditions( io_request ).
+            IF ls_conditions IS INITIAL.
+
+              lo_uri = io_context->get_uri( ).
+              ensure_concurrency_control( lo_uri ).
+
+            ELSE.
+              " set conditional info in context
+              io_context->set_parameter( EXPORTING iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-conditions
+                                                   iv_value = ls_conditions ).
+            ENDIF.
+
+            " Get service specific processor for the given context
+            lo_processor = io_service->get_processor( io_context ).
+            IF lo_processor  IS NOT BOUND.
+              RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+            ENDIF.
+
+            " conditions will be directly provided to processor
+            lo_processor->process( io_request = io_request io_response = io_response io_context = io_context ).
+
+          ELSE.
+            "in case of GET and HEAD operation forward to the super implementation
+            super->handle_conditions( io_service = io_service io_request = io_request io_response = io_response io_context = io_context ).
+          ENDIF.
+
+        ELSE.
+
+          super->handle_conditions( io_service = io_service io_request = io_request io_response = io_response io_context = io_context ).
+
+        ENDIF.
+
+      CATCH /iwcor/cx_ds_internal_error INTO lo_internal_error.
+
+        TRY.
+            IF lo_internal_error->previous IS BOUND.
+              lo_not_modified ?= lo_internal_error->previous.
+
+              " END Handling before return control to REST/OData lib in this case
+              IF mo_batch_helper->mv_batch = abap_false.
+                finalize_transaction_handler( ).
+              ENDIF.
+
+              RAISE EXCEPTION lo_not_modified.
+            ENDIF.
+          CATCH cx_sy_move_cast_error.                  "#EC NO_HANDLER
+        ENDTRY.
+        RAISE EXCEPTION lo_internal_error.
+
+    ENDTRY.
+
+
+
+  ENDMETHOD.
+
+
+  METHOD handle_error.
+
+    CONSTANTS: lc_cache_control_val  TYPE string VALUE '-u'. "#EC NO_TEXT
+
+    DATA: lo_sodata_exception TYPE REF TO /iwfnd/cx_sodata, "/iwfnd/cx_fw_base
+          lo_exception        TYPE REF TO cx_root,
+          lv_content_type     TYPE        string,
+          lo_sutil_runtime    TYPE REF TO /iwfnd/cl_sutil_runtime,
+          lx_not_found        TYPE REF TO /iwcor/cx_ds_not_found,
+          lv_http_status      TYPE i VALUE -1,
+          lx_plugin_error     TYPE REF TO cx_sy_message_in_plugin_mode,
+          lx_error            TYPE REF TO /iwcor/cx_ds_error.
+
+
+    lx_error = io_error.
+
+    " specific plugin error handling if MESSAGE statement was used by application
+    IF lx_error->previous IS BOUND.
+      TRY.
+          lx_plugin_error ?= lx_error->previous.
+          lx_error = /iwfnd/cx_mgw_plugin_error=>create( lx_plugin_error ).
+
+          " special RC handling for certain messages:
+          " - SZDM_LOCK/000: rc=503
+          IF  lx_plugin_error->msgid = 'SZDM_LOCK'
+          AND lx_plugin_error->msgno = '000'.
+            lv_http_status = 503.
+          ENDIF.
+
+        CATCH cx_sy_move_cast_error.
+          " ignore
+      ENDTRY.
+    ENDIF.
+
+
+*---First at all: Write an Error Log if not batch at once
+    lo_sutil_runtime = /iwfnd/cl_sutil_runtime=>get_instance( ).
+    IF mo_batch_helper->batch_is_operation_collected( ) <> abap_true.
+      lo_sutil_runtime->log_write(
+        iv_main_entry = abap_true
+        io_exception  = lx_error
+        iv_msgid      = '/IWFND/CM_CONSUMER'
+        iv_msgno      = 122  " Lib 1.0 - Dispatcher finished with error
+      ).
+    ENDIF.
+
+
+*-negotiate content format
+    lv_content_type = /iwfnd/cl_sodata_utils=>negotiate_content_format( io_request = io_request ).
+
+    IF lv_content_type IS INITIAL AND
+    io_request->get_header_field( if_http_header_fields=>accept ) = gc_format_pdf.
+      lv_content_type = gc_format_json.
+    ENDIF.
+
+*-get the Gateway exception
+    lo_exception = lx_error.
+    WHILE lo_exception->previous IS BOUND.
+      lo_exception = lo_exception->previous.
+      TRY.
+          lo_sodata_exception ?= lo_exception.
+          EXIT.
+        CATCH cx_sy_move_cast_error.
+          "Continue
+      ENDTRY.
+    ENDWHILE.
+
+    " if there's a Gateway exception, call Gateway handler
+    IF ( lo_sodata_exception IS BOUND ).
+      " SData Error Response including Inner Error
+      me->handle_error_atom_and_json(
+        io_error         = lx_error
+        io_response      = io_response
+        io_sodata_error  = lo_sodata_exception
+        io_sutil_runtime = lo_sutil_runtime
+        iv_content_type  = lv_content_type ).
+
+    ELSE.
+      " standard REST lib error response
+      super->handle_error(
+        EXPORTING
+          io_error    = lx_error
+          io_request  = io_request
+          io_response = io_response ).
+
+      " specific http status required?
+      IF lv_http_status <> -1.
+        io_response->set_status( lv_http_status ).
+      ENDIF.
+
+      " Add GW Error Resolution to Error Response of OData lib
+      me->add_error_resolution(
+        EXPORTING
+          io_response      = io_response
+          io_sutil_runtime = lo_sutil_runtime
+          iv_content_type  = lv_content_type
+      ).
+    ENDIF.
+
+    """""""""""""""""""""""""""""""""""""""""""""""
+    "  RFC 7231 - Section 6.5.4 - 404 Not Found
+    "  A 404 status code does not indicate whether
+    "  this lack of representation is temporary or
+    "  permanent.
+    """""""""""""""""""""""""""""""""""""""""""""""
+    TRY.
+        lx_not_found ?= lx_error. " 404 Not Found
+
+        io_response->set_header_field( iv_name  = /iwfnd/if_sodata_types=>gcs_cor_response_parameters-icm_cache_control
+                                       iv_value = lc_cache_control_val ).
+      CATCH cx_sy_move_cast_error.
+        " Continue as this is no 404
+    ENDTRY.
+
+* Batch & Changeset Error Handling
+    IF mo_batch_helper->mv_batch_all = abap_true.
+      mo_batch_helper->batch_changeset_rollback( ).
+
+    ELSEIF mo_batch_helper->mv_changeset = abap_true.
+      mo_batch_helper->changeset_set_error( ).
+    ENDIF.
+
+*---Finalize TA only if not in Batch Mode
+    IF mo_batch_helper->mv_batch = abap_false.
+      finalize_transaction_handler( ).
+    ENDIF.
+
+
+  ENDMETHOD.                    "handle_error
+
+
+  METHOD handle_error_atom_and_json.
+
+    DATA:
+      lv_xml_output          TYPE xstring,
+      lo_ds_exception        TYPE REF TO /iwcor/cx_ds_exception,
+      lo_entity              TYPE REF TO /iwcor/if_rest_entity,
+      lo_error               TYPE REF TO /iwcor/cx_ds_error,
+      lo_error_message       TYPE REF TO /iwcor/cx_ds_error_message,
+      lo_exception           TYPE REF TO cx_root,
+      lo_http_error          TYPE REF TO /iwcor/cx_ds_http_error,
+      lo_sxml_writer         TYPE REF TO cl_sxml_string_writer,
+      lo_transaction_handler TYPE REF TO /iwfnd/cl_transaction_handler,
+      ls_epp                 TYPE /iwfnd/cl_mgw_msg_container=>ty_epp,
+      ls_error               TYPE /iwfnd/if_sodata_types=>error_s,
+      ls_inner_error         TYPE /iwfnd/s_mgw_odata_inner_error,
+      lt_http_headers        TYPE tihttpnvp,
+      lt_inner_error         TYPE /iwfnd/t_mgw_odata_inner_error,
+      lv_content_type        TYPE string,
+      lv_external_format     TYPE abap_bool,
+      lv_inner_error_xml     TYPE string,
+      lv_laiso               TYPE c LENGTH 2,
+      lv_sap_note            TYPE /iwfnd/mgw_sap_note_id,
+      lv_status_code         TYPE i,
+      lx_exception           TYPE REF TO cx_root,
+      lx_mgw_base            TYPE REF TO /iwfnd/cx_mgw_base_exception.
+
+    FIELD-SYMBOLS:
+       <errordetail> TYPE /iwfnd/if_sodata_types=>errordetail_s.
+
+
+
+* get the status code for the response
+    TRY.
+        lo_http_error ?= io_error.
+        lv_status_code = lo_http_error->get_http_status_code( ).
+      CATCH cx_sy_move_cast_error.
+        lv_status_code = /iwcor/cl_rest_status_code=>gc_server_error_internal.
+    ENDTRY.
+
+* get the most inner exception
+    lo_exception = lo_error = io_error.
+    WHILE lo_exception->previous IS BOUND.
+      lo_exception = lo_exception->previous.
+      TRY.
+          lo_error_message ?= lo_exception.
+          lo_error = lo_error_message.
+          " the first error message wins
+          EXIT.
+        CATCH cx_sy_move_cast_error.
+          TRY.
+              lo_ds_exception ?= lo_exception.
+            CATCH cx_sy_move_cast_error.
+              TRY.
+                  lo_error ?= lo_exception.
+                CATCH cx_sy_move_cast_error.
+                  CONTINUE.
+              ENDTRY.
+          ENDTRY.
+      ENDTRY.
+    ENDWHILE.
+
+    " Try to get the http header and additional SAP note from the last MGW base exception
+    lo_exception = lo_exception->previous.
+    DO.
+      IF lo_exception IS NOT BOUND. EXIT. ENDIF.
+      TRY.
+          lx_mgw_base ?= lo_exception.
+          lt_http_headers = lx_mgw_base->get_http_header_attributes( ).
+          lv_sap_note     = lx_mgw_base->get_sap_note_id( ).
+          IF ( NOT lt_http_headers IS INITIAL ).
+            io_response->set_header_fields( lt_http_headers ).
+          ENDIF.
+          EXIT.
+        CATCH cx_sy_move_cast_error.
+          lo_exception = lo_exception->previous.
+          CONTINUE.
+      ENDTRY.
+    ENDDO.
+
+*   read the longtext
+    lv_inner_error_xml = io_sodata_error->previous->get_longtext( ).
+
+    lv_external_format = abap_false.
+    TRY.
+        IF lv_external_format = abap_true.
+          TRY.
+              CALL TRANSFORMATION /iwfnd/st_mgw_odata_innerr_out  "outbound communication
+                SOURCE XML lv_inner_error_xml
+                RESULT     epp           = ls_epp
+                           error_details = lt_inner_error.
+            CATCH cx_st_match_element.
+              "old version
+              CALL TRANSFORMATION /iwfnd/st_mgw_odata_innerr_o_o
+                SOURCE XML lv_inner_error_xml
+                RESULT     epp           = ls_epp
+                           error_details = lt_inner_error.
+          ENDTRY.
+        ELSE.
+          TRY.
+              CALL TRANSFORMATION /iwfnd/st_mgw_odata_innererror " internal format
+                SOURCE XML lv_inner_error_xml
+                RESULT     epp           = ls_epp
+                           error_details = lt_inner_error.
+            CATCH cx_st_match_element.
+              "old version
+              CALL TRANSFORMATION /iwfnd/st_mgw_odata_innererr_o
+                SOURCE XML lv_inner_error_xml
+                RESULT     epp           = ls_epp
+                           error_details = lt_inner_error.
+          ENDTRY.
+        ENDIF.
+      CATCH cx_root INTO lx_exception.
+    ENDTRY.
+
+    ls_error-code = lo_error->get_code( ).
+
+
+    " Get Error Resolution
+    /iwfnd/cl_sodata_utils=>set_error_resolution(
+      EXPORTING
+        iv_sap_note      = lv_sap_note
+        io_sutil_runtime = io_sutil_runtime
+      CHANGING
+        cs_innererror    = ls_error-innererror
+    ).
+
+    " message text / longtext URL
+    ls_error-message = lo_error->get_message( ).
+    /iwfnd/cl_sodata_utils=>split_error_into_text_and_url(
+      IMPORTING
+        ev_t100_longtext_url = ls_error-innererror-longtext_url
+      CHANGING
+        cv_message_text      = ls_error-message ).
+
+
+    WRITE sy-langu TO lv_laiso.
+    TRANSLATE lv_laiso TO LOWER CASE.
+    ls_error-lang = lv_laiso.
+
+    IF lt_inner_error IS NOT INITIAL.
+      /iwfnd/cl_sodata_utils=>finalize_message_targets(
+        EXPORTING
+          iv_service_name      = mv_service_name
+          iv_service_namespace = mv_service_namespace
+          iv_service_version   = mv_service_version
+        CHANGING
+          ct_message = lt_inner_error ).
+
+      LOOP AT lt_inner_error INTO ls_inner_error.
+        IF ls_inner_error-code = '/IWBEP/CM_MGW_RT/003'.
+          " Metadata Cache is outdated: Inform Transaction Handler to cleanup at processing end
+          lo_transaction_handler = /iwfnd/cl_transaction_handler=>get_transaction_handler( ).
+          lo_transaction_handler->set_cache_cleanup( ).
+          CONTINUE.
+        ENDIF.
+        APPEND INITIAL LINE TO ls_error-innererror-errordetails ASSIGNING <errordetail>.
+        <errordetail>-code = ls_inner_error-code.
+
+        <errordetail>-message = ls_inner_error-message_text.
+        /iwfnd/cl_sodata_utils=>split_error_into_text_and_url(
+             IMPORTING
+               ev_t100_longtext_url = <errordetail>-longtext_url
+             CHANGING
+               cv_message_text      = <errordetail>-message ).
+
+
+        <errordetail>-propertyref           = ls_inner_error-property_reference.
+        <errordetail>-severity              = ls_inner_error-severity.
+        <errordetail>-target                = ls_inner_error-target.
+        <errordetail>-targets_additional    = ls_inner_error-targets_additional.
+        <errordetail>-omit_target           = ls_inner_error-omit_target.
+        <errordetail>-is_transition_message = ls_inner_error-is_transition_message.
+        <errordetail>-content_id            = ls_inner_error-content_id.
+
+      ENDLOOP.
+    ENDIF.
+
+    CASE iv_content_type.
+      WHEN /iwcor/if_rest_media_type=>gc_appl_json .
+        lo_sxml_writer = cl_sxml_string_writer=>create( 4 ) . "if_sxml=>co_xt_json
+        CALL TRANSFORMATION /iwfnd/st_error_response_json
+          SOURCE cs_error = ls_error
+          RESULT XML lo_sxml_writer.
+      WHEN OTHERS.
+        lo_sxml_writer = cl_sxml_string_writer=>create( 1 ). "if_sxml=>co_xt_xml10
+        CALL TRANSFORMATION /iwfnd/st_error_response_xml
+          SOURCE cs_error = ls_error
+          RESULT XML lo_sxml_writer.
+    ENDCASE.
+
+
+    lo_entity = io_response->create_entity( ).
+    lv_xml_output = lo_sxml_writer->get_output( ).
+    lo_entity->set_binary_data( lv_xml_output ).
+    CONCATENATE iv_content_type `charset=utf-8` INTO lv_content_type SEPARATED BY ';'.
+    io_response->set_header_field( iv_name = if_http_header_fields=>content_type iv_value = lv_content_type  ).
+    IF lv_status_code = /iwcor/cl_rest_status_code=>gc_client_error_precond_reqrd.
+      io_response->set_status( iv_status = lv_status_code iv_reason_phrase = 'Precondition Required' ). "#EC NOTEXT
+    ELSE.
+      io_response->set_status( lv_status_code ).
+    ENDIF.
+
+    " error responses are defined in odata version 1.0 (they have not changed in 2.0)
+    io_response->set_header_field( iv_name = /iwfnd/if_sodata_types=>gcs_cor_response_parameters-odata_version iv_value = '1.0' ). "#EC NOTEXT
+
+    " Save Error Message if Microhub is used
+    IF mv_use_micro_hub = abap_true.
+      CALL FUNCTION '/IWFND/FM_MHUB_SET_ERROR_INFO'
+        EXPORTING
+          iv_error_message   = ls_error-message
+          iv_error_timestamp = ls_error-innererror-timestamp.
+    ENDIF.
+
+  ENDMETHOD.                    "handle_error_atom_and_json
+
+
+  METHOD handle_warnings.
+
+
+********************************************************
+*                                                      *
+*   OBSOLETE - Use the one in /IWFND/CL_SODATA_UTILS   *
+*                                                      *
+********************************************************
+
+
+*  DATA: lo_mgw_msg_container  TYPE REF TO /iwfnd/if_mgw_msg_container.
+*  DATA: lv_result             TYPE string.
+*  DATA: lt_inner_error        TYPE /iwfnd/t_mgw_odata_inner_error.
+*  DATA: ls_inner_error        TYPE /iwfnd/s_mgw_odata_inner_error.
+*  DATA: lv_lines              TYPE i.
+*  DATA: lv_has_warnings       TYPE abap_bool.
+*  DATA: lo_key_encoder        TYPE REF TO /iwcor/if_ds_edm_simple_type.
+*  DATA: lv_escaped_message_text TYPE string.
+*  DATA: lv_escaped_inner_error_text TYPE string.
+*  DATA: lx_error              TYPE REF TO  /iwcor/cx_ds_edm_null.
+*
+*  lo_key_encoder = /iwcor/cl_ds_edm_simple_type=>get_instance( /iwcor/cl_ds_edm_simple_type=>gc_name_string ).
+*
+** Check if there are warnings
+*  lo_mgw_msg_container = /iwfnd/cl_mgw_msg_container=>get_mgw_msg_container( ).
+*  lv_has_warnings      = lo_mgw_msg_container->get_has_warnings( ).
+*  IF ( lv_has_warnings = abap_false ).
+*    RETURN.
+*  ENDIF.
+*
+** retrieve the messages from the message container
+*  lt_inner_error       = lo_mgw_msg_container->get_error_details( ).
+*  DESCRIBE TABLE  lt_inner_error LINES lv_lines.
+*
+*  IF   lt_inner_error[] IS NOT INITIAL.
+*    DESCRIBE TABLE  lt_inner_error LINES lv_lines.
+*    TRY .
+*        READ TABLE lt_inner_error INDEX 1 INTO ls_inner_error.
+*        IF sy-subrc EQ 0.
+*
+**     escape the message text
+*          lv_escaped_message_text = lo_key_encoder->to_string(
+*                                      iv_value   = ls_inner_error-message_text
+*                                      iv_kind    = /iwcor/if_ds_edm_simple_type=>gc_literal_kind_uri ).
+*          CASE iv_content_type.
+*
+** ------------- JSON -------------
+*            WHEN /iwcor/if_rest_media_type=>gc_appl_json.
+*              CONCATENATE
+*                 '{'
+*                 '"code":"'     ls_inner_error-code '",'
+*                 '"message":"'  lv_escaped_message_text '",'
+*                 '"severity":"' ls_inner_error-severity '",'
+*                 '"target":"'   ls_inner_error-property_reference '"'
+*                 INTO lv_result.
+*
+*              CONCATENATE lv_result  ',' '"details":['  INTO lv_result.
+*
+**           Fill the error details
+*              LOOP AT  lt_inner_error INTO ls_inner_error FROM 2.
+*                CLEAR lv_escaped_inner_error_text.
+*                lv_escaped_inner_error_text = lo_key_encoder->to_string(
+*                                iv_value   = ls_inner_error-message_text
+*                                iv_kind    = /iwcor/if_ds_edm_simple_type=>gc_literal_kind_uri ).
+*                IF ( sy-tabix > 2 ).
+*                  CONCATENATE lv_result ',' INTO lv_result.
+*                ENDIF.
+*                CONCATENATE lv_result
+*                   '{'
+*                   '"code":"'     ls_inner_error-code '",'
+*                   '"message":"'  lv_escaped_inner_error_text '",'
+*                   '"target":"'   ls_inner_error-property_reference '",'
+*                   '"severity":"' ls_inner_error-severity '"'
+*                   '}'            INTO lv_result.
+*                CLEAR ls_inner_error.
+*
+*              ENDLOOP.
+*              CONCATENATE lv_result ']' INTO lv_result.
+*
+*
+*              CONCATENATE lv_result '}' INTO lv_result.
+*
+*            WHEN OTHERS.
+*
+** ------------- XML -------------
+*              CONCATENATE '<notification xmlns:sap="http://www.sap.com/Protocols/SAPData">'
+*                      '<code>'     ls_inner_error-code               '</code>'
+*                      '<message>'  lv_escaped_message_text           '</message>'
+*                      '<severity>' ls_inner_error-severity           '</severity>'
+*                      '<target>'   ls_inner_error-property_reference '</target> ' INTO lv_result.
+*              IF lv_lines GT 1.
+*                CONCATENATE lv_result '<details>' INTO lv_result.
+*
+**           Fill the error details
+*                LOOP AT  lt_inner_error INTO ls_inner_error FROM 2.
+*                  CLEAR lv_escaped_inner_error_text.
+*                  lv_escaped_inner_error_text = lo_key_encoder->to_string(
+*                                  iv_value   = ls_inner_error-message_text
+*                                  iv_kind    = /iwcor/if_ds_edm_simple_type=>gc_literal_kind_uri ).
+*                  CONCATENATE lv_result
+*                       '<detail>'
+*                       '<code>'     ls_inner_error-code               '</code>'
+*                       '<message>'  lv_escaped_inner_error_text       '</message>'
+*                       '<target>'   ls_inner_error-property_reference '</target>'
+*                       '<severity>' ls_inner_error-severity           '</severity>'
+*                       '</detail>'  INTO lv_result.
+*                  CLEAR ls_inner_error.
+*                ENDLOOP.
+*                CONCATENATE lv_result '</details>'  INTO lv_result.
+*
+*              ELSE.
+*                CONCATENATE lv_result '<details/>'  INTO lv_result.
+*              ENDIF.
+*              CONCATENATE lv_result '</notification>'  INTO lv_result.
+*
+*          ENDCASE.
+*        ENDIF.
+*      CATCH /iwcor/cx_ds_edm_null INTO lx_error.
+*
+*    ENDTRY.
+*  ENDIF.
+*
+*
+*  io_response->set_header_field( iv_name = /iwfnd/if_sodata_types=>gcs_cor_response_parameters-x_sap_messages
+*                                 iv_value = lv_result ).
+
+
+  ENDMETHOD.
+
+
+  METHOD has_context_token_and_language.
+***************************************************************************************
+*  This method checks if the request contains a backend context token parameter
+*  If that is the case the following is checked as well
+*  - The context token has to be valid (syntactically correct)
+*  - The URL must also contain the sap-client parameter
+*  - The URL might also contain the sap-language parameter - if the requested resource is language dependent
+***************************************************************************************
+    DATA: ls_query_parameter  TYPE ihttpnvp,
+          lv_current_language TYPE laiso,
+          lx_exception        TYPE REF TO /iwfnd/cx_mgw_tech_exception.
+
+
+
+    ev_has_context_token = abap_false.
+    ev_has_language      = abap_false.
+
+
+*   Find the backend context token relevant query parameter name 'sap-context-token'
+    READ TABLE it_query_parameters
+    WITH TABLE KEY name = /iwfnd/if_sodata_types=>gcs_uri_parameters-context_token
+    INTO ls_query_parameter.
+
+    IF ( sy-subrc = 0 ).
+*     Validate context token
+      TRY.
+          validate_context_token( ls_query_parameter-value ).
+
+        CATCH /iwfnd/cx_mgw_tech_exception INTO lx_exception.
+          /iwfnd/cx_sodata=>raise_cor_exception(
+             ix_previous         = lx_exception
+             iv_exception_type   = /iwfnd/cx_sodata=>gcs_cor_exceptions-client_bad_request ).
+      ENDTRY.
+
+
+*     sap-client parameter check
+      READ TABLE it_query_parameters
+        WITH TABLE KEY name = /iwfnd/if_sodata_types=>gcs_uri_parameters-sap_client
+        INTO ls_query_parameter.
+
+      IF ( sy-subrc <> 0 ).
+        /iwfnd/cx_sodata=>raise_cor_exception(
+           ix_previous         = NEW /iwfnd/cx_mgw_tech_exception( textid = /iwfnd/cx_mgw_tech_exception=>context_token_needs_sap_client )
+           iv_exception_type   = /iwfnd/cx_sodata=>gcs_cor_exceptions-client_bad_request ).
+
+      ELSEIF ls_query_parameter-value <> sy-mandt.
+        RETURN.
+
+      ENDIF.
+
+
+*     sap-language parameter check
+      READ TABLE it_query_parameters
+        WITH TABLE KEY name = /iwfnd/if_sodata_types=>gcs_uri_parameters-sap_language
+        INTO ls_query_parameter.
+
+      "Not all resources are language dependent, so no exception here for "missing" sap-language
+      "Compare to method  /IWFND/CL_SODATA_PROCESSOR->SET_CACHE_CTRL_FOR_CTXT_TOKEN
+      IF ( sy-subrc = 0 ).
+        " Avoid Cache Poisoning (for further information see OWASP)
+        CALL FUNCTION 'CONVERT_SAP_LANG_TO_ISO_LANG'
+          EXPORTING
+            input            = sy-langu
+          IMPORTING
+            output           = lv_current_language
+          EXCEPTIONS
+            unknown_language = 1
+            OTHERS           = 2.
+
+        IF sy-subrc <> 0.
+          /iwfnd/cx_sodata=>raise_cor_exception(
+            ix_previous         = NEW /iwfnd/cx_mgw_tech_exception( textid = /iwfnd/cx_mgw_tech_exception=>context_token_incorr_sap_langu )
+            iv_exception_type   = /iwfnd/cx_sodata=>gcs_cor_exceptions-client_bad_request ).
+
+        ELSEIF lv_current_language <> ls_query_parameter-value.
+          RETURN.
+
+        ELSE.
+          ev_has_language = abap_true.
+
+        ENDIF.
+
+      ENDIF.
+
+
+      ev_has_context_token = abap_true.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD initialize_transaction_manager.
+
+    DATA: lv_softstate_mode      TYPE abap_bool,
+          lo_transaction_handler TYPE REF TO /iwfnd/cl_transaction_handler.
+
+    lo_transaction_handler = /iwfnd/cl_transaction_handler=>get_transaction_handler( iv_base_url ).
+
+    " Determine Softstate Mode
+    "  - Get Softstate Mode from Transaction Handler
+    "  - If undefined, take the Softstate Mode from Root Handler
+    "  - If already defined (batch), take the one from Transaction handler
+    lv_softstate_mode = lo_transaction_handler->get_is_softstate_enabled( ).
+    IF lv_softstate_mode = abap_undefined.
+      lv_softstate_mode = mv_softstate_mode.
+    ENDIF.
+
+* initalize transaction handler
+    lo_transaction_handler->initialize(
+          iv_request_id            = iv_request_id
+          iv_external_srv_grp_name = iv_external_service_name
+          iv_namespace             = iv_service_namespace
+          iv_version               = iv_service_version
+          iv_is_mdc                = iv_is_mdc
+          iv_system_alias          = iv_system_alias
+          iv_mapping_sid           = iv_mapping_sid
+          iv_base_url              = iv_base_url
+          iv_consumer_type         = iv_consumer_type
+          iv_host_name             = iv_host_name
+          iv_verbose_metadata      = iv_verbose_metadata
+          it_all_request_params    = it_all_request_params
+          iv_softstate_mode        = lv_softstate_mode
+          iv_reset_dp              = mv_reset_dp
+    ).
+
+  ENDMETHOD.                    "initialize_transaction_manager
+
+
+  METHOD is_batch_request.
+
+    DATA:
+          lo_uri TYPE REF TO /iwcor/if_ds_uri.
+
+    lo_uri = io_context->get_uri( ).
+    ASSERT lo_uri IS BOUND.
+    IF lo_uri->uri_type = /iwcor/if_ds_uri=>gc_uri_type_9.
+      rv_is_batch_request = abap_true.
+    ELSE.
+      rv_is_batch_request = abap_false.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD is_function_import_request.
+
+    DATA:
+          lo_uri TYPE REF TO /iwcor/if_ds_uri.
+
+    lo_uri = io_context->get_uri( ).
+    ASSERT lo_uri IS BOUND.
+    IF lo_uri->uri_type = /iwcor/if_ds_uri=>gc_uri_type_10 OR
+       lo_uri->uri_type = /iwcor/if_ds_uri=>gc_uri_type_11 OR
+       lo_uri->uri_type = /iwcor/if_ds_uri=>gc_uri_type_12 OR
+       lo_uri->uri_type = /iwcor/if_ds_uri=>gc_uri_type_13 OR
+       lo_uri->uri_type = /iwcor/if_ds_uri=>gc_uri_type_14.
+      rv_is_function_import_request = abap_true.
+    ELSE.
+      rv_is_function_import_request = abap_false.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD is_reset_dp_required.
+
+    rv_reset_dp = mv_reset_dp.
+
+  ENDMETHOD.
+
+
+  METHOD is_softstate_mode.
+
+    rv_softstate_mode = mv_softstate_mode.
+
+  ENDMETHOD.
+
+
+  METHOD negotiate_content_format.
+
+
+********************************************************
+*                                                      *
+*   OBSOLETE - Use the one in /IWFND/CL_SODATA_UTILS   *
+*                                                      *
+********************************************************
+
+
+*  DATA: lv_format           TYPE        string.
+*  DATA: lv_header_accept    TYPE        string.
+*  DATA: lt_content_type     TYPE        string_table.
+*  DATA: lo_parser_error     TYPE REF TO /iwcor/cx_rest_parser_error.
+*
+*
+*  lv_format = io_request->get_uri_query_parameter( iv_name = '$format' iv_encoded = abap_false ).
+*  CASE lv_format.
+*    WHEN /iwcor/if_ds_uri=>gc_format_xml.
+*      rv_content_format = /iwcor/if_rest_media_type=>gc_appl_xml.
+*    WHEN /iwcor/if_ds_uri=>gc_format_json.
+*      rv_content_format = /iwcor/if_rest_media_type=>gc_appl_json.
+*    WHEN OTHERS.
+*      APPEND /iwcor/if_rest_media_type=>gc_appl_xml  TO lt_content_type.
+*      APPEND /iwcor/if_rest_media_type=>gc_appl_json TO lt_content_type.
+*      lv_header_accept = io_request->get_header_field( if_http_header_fields=>accept ).
+*      TRY.
+*          rv_content_format = /iwcor/cl_rest_http_utils=>negotiate_content_type(
+*            iv_header_accept          = lv_header_accept
+*            it_supported_content_type = lt_content_type ).
+*        CATCH /iwcor/cx_rest_parser_error INTO lo_parser_error.
+*          rv_content_format = /iwcor/if_rest_media_type=>gc_appl_xml.
+*      ENDTRY.
+*  ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD resolve_service.
+    DATA: lt_flow_history TYPE /iwcor/cl_rest_http_handler=>flow_history_t.
+
+    DATA lv_script_name_expanded   TYPE string.
+    DATA lv_count                  TYPE i.
+    DATA lv_icf_path               TYPE string.
+    DATA lv_service_path           TYPE string.
+
+    CONSTANTS lc_odata_path         TYPE string     VALUE '/sap/opu/odata'.
+
+    io_context->get_parameter(
+      EXPORTING
+        iv_name  = 'flow_history'  " Name
+      IMPORTING
+        ev_value = lt_flow_history " Value
+    ).
+
+*-if the flow history has more than one entry an alias is used instead of node directly
+*-in order to have a proper resolution the resolution type is set in this case to alias handling
+    IF lines( lt_flow_history ) > 1.
+      me->set_resolution_type( gc_svc_by_icf_service_qname ).
+      io_context->set_parameter( iv_name = 'flow_rc' iv_value = if_http_extension=>co_flow_ok ).
+    ELSE.
+      lv_script_name_expanded = get_script_name_expanded(
+              EXPORTING
+                io_lib_request              = io_request
+                io_lib_context              = io_context  ).
+
+      IF lv_script_name_expanded IS NOT INITIAL.
+*       'sap/opu/odata must occur exactly once in the path
+        FIND ALL OCCURRENCES OF lc_odata_path IN lv_script_name_expanded MATCH COUNT lv_count.
+
+        IF  lv_count EQ 1.
+          SPLIT lv_script_name_expanded AT lc_odata_path INTO lv_icf_path lv_service_path.
+
+*         The OAuth HTTP handler is registered at the Service ICF node
+          IF lv_service_path IS NOT INITIAL.
+            me->set_resolution_type( gc_svc_by_icf_service_qname ).
+            io_context->set_parameter( iv_name = 'flow_rc' iv_value = if_http_extension=>co_flow_ok ).
+          ENDIF.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+
+    super->resolve_service(
+      EXPORTING
+        io_request              = io_request  " Request
+        io_context              = io_context  " Context
+      IMPORTING
+        ev_service_name         = ev_service_name         " Service name
+        ev_service_namespace    = ev_service_namespace    " Service namespace
+        ev_service_root         = ev_service_root         " Service root
+        ev_service_segment_data = ev_service_segment_data " Service segment data
+        ev_resource_path        = ev_resource_path        " Resource path
+    ).
+
+  ENDMETHOD.
+
+
+  METHOD set_http_handler_exception.
+
+    "Exception will be collected and processed in root hadler
+
+    IF mo_http_handler_exception IS NOT BOUND.
+      mo_http_handler_exception =  io_tech_exception.
+      IF iv_exception_type IS NOT INITIAL.
+        mv_http_handler_exception_type = iv_exception_type.
+      ENDIF.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD set_metadata_read_info.
+
+    DATA: lv_resource_path           TYPE string,
+          lt_http_header             TYPE tihttpnvp,
+          lv_service_name            TYPE /iwfnd/med_mdl_service_grp_id,
+          lv_service_namespace       TYPE /iwfnd/med_mdl_namespace,
+          lv_is_busi_data_request    TYPE abap_bool,
+          lv_load_last_modified_only TYPE abap_bool,
+          lv_do_cache_handshake      TYPE abap_bool,
+          lo_transaction_handler     TYPE REF TO /iwfnd/cl_transaction_handler.
+
+
+    lo_transaction_handler = /iwfnd/cl_transaction_handler=>get_transaction_handler( ).
+
+    lv_resource_path = io_context->get_resource_path( ).
+    IF lv_resource_path CS '%'.
+      lv_resource_path = cl_http_utility=>unescape_url( lv_resource_path ).
+    ENDIF.
+
+    " Set Request Type for Metadata accessing
+    CASE lv_resource_path.
+      WHEN '/'.
+        " Service Document
+        lv_is_busi_data_request    = abap_true.
+        lv_load_last_modified_only = abap_false.
+        lv_do_cache_handshake      = abap_true.
+
+      WHEN '/$metadata'.
+        lv_is_busi_data_request = abap_false.
+        lv_do_cache_handshake   = abap_true.
+
+        io_context->get_parameter(
+          EXPORTING
+            iv_name  = /iwfnd/if_sodata_types=>gcs_iwf_context_parameters-all_parameters
+          IMPORTING
+            ev_value = lt_http_header ).
+        READ TABLE lt_http_header
+          WITH TABLE KEY name = 'if-modified-since'
+          TRANSPORTING NO FIELDS.
+        IF sy-subrc EQ 0.
+          " Conditional Metadata: "if-modified-since" is used
+          lv_load_last_modified_only = abap_true.
+        ELSE.
+          " Service Metadata
+          lv_load_last_modified_only = abap_false.
+        ENDIF.
+
+      WHEN OTHERS.
+        " For Catalog Service: Metadata
+        " Otherwise          : Business Data and no cache handshake
+        lv_load_last_modified_only = abap_false.
+        lv_do_cache_handshake      = abap_false.
+
+        lv_service_name      = lo_transaction_handler->get_service_name( ).
+        lv_service_namespace = lo_transaction_handler->get_service_namespace( ).
+        IF lv_service_name = 'CATALOGSERVICE' AND lv_service_namespace = '/IWFND/'.
+          lv_is_busi_data_request = abap_false.
+        ELSE.
+          lv_is_busi_data_request = abap_true.
+        ENDIF.
+
+    ENDCASE.
+
+    lo_transaction_handler->set_metadata_access_info(
+      iv_is_busi_data_request    = lv_is_busi_data_request
+      iv_load_last_modified_only = lv_load_last_modified_only
+      iv_do_cache_handshake      = lv_do_cache_handshake
+    ).
+
+  ENDMETHOD.
+
+
+  METHOD set_monitoring_info.
+
+    DATA:
+      lv_application_component TYPE /iwfnd/if_sodata_types=>ty_session_attr,
+      ls_meta_model            TYPE /iwfnd/if_med_mdl_service_grp=>ty_med_mdl_meta_model,
+      lv_service_name          TYPE string,
+      lo_753_extension         TYPE REF TO /iwbep/if_rt_utility_753,
+      lt_monitoring_attr       TYPE /iwfnd/cl_sutil_runtime=>ty_t_monitoring_attribute,
+      lv_v2_service_name       TYPE string.
+
+
+
+
+    IF mo_batch_helper->mv_batch = abap_false.
+* This is no longer required as it is called in /IWFND/CÖ_SODATA_HTTP_HANDLER=>IF_HTTP_EXTENSION~HANDLE_REQUEST
+*  => this is necessary for cross tracing as the entry point needs to be set before the payload
+**********************************************************************
+** SQLM, SCMON
+**********************************************************************
+*      IF /iwbep/cl_class_util=>does_class_exist( /iwbep/if_rt_utility_753=>gc_rt_utility_753_impl ) = abap_true.
+*        lv_service_name = iv_namespace && iv_external_name && '/' && iv_version.
+*
+*        CREATE OBJECT lo_753_extension TYPE (/iwbep/if_rt_utility_753=>gc_rt_utility_753_impl).
+*        lo_753_extension->set_monitoring_info( iv_service_name = lv_service_name
+*                                               iv_odata_version = /iwbep/if_rt_utility_753=>gcs_odata_version-odata_v2 ).
+*      ENDIF.
+
+
+
+**********************************************************************
+** ST22 & SM04
+**********************************************************************
+      lv_v2_service_name = iv_external_name && '_' && iv_version.
+
+
+      /iwfnd/cl_transaction_handler=>get_transaction_handler( )->get_service_group_metadata( )->get_meta_models( IMPORTING et_meta_models = DATA(lt_meta_models) ).
+      READ TABLE lt_meta_models INDEX 1 INTO ls_meta_model.
+      ASSERT ls_meta_model-model IS BOUND.
+      lv_application_component = ls_meta_model-model->get_appl_comp_id(  ).
+
+
+      lt_monitoring_attr = VALUE #( ( name = /iwfnd/cl_sutil_runtime=>gcs_monitoring_attribute_key-appl_component  value = lv_application_component )
+                                    ( name = /iwfnd/cl_sutil_runtime=>gcs_monitoring_attribute_key-base_url        value = iv_service_root )
+                                    ( name = /iwfnd/cl_sutil_runtime=>gcs_monitoring_attribute_key-v2_service_name value = lv_v2_service_name ) ).
+
+      /iwfnd/cl_sutil_runtime=>add_to_monitoring_service_info( lt_monitoring_attr ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD set_reset_dp_required.
+
+    mv_reset_dp = iv_reset_dp.
+
+  ENDMETHOD.
+
+
+  METHOD set_softstate_mode.
+
+    mv_softstate_mode = iv_softstate_mode.
+
+  ENDMETHOD.
+
+
+  METHOD validate_context_token.
+
+    DATA: lv_now                   TYPE tzntstmps,
+          lv_backend_context_token TYPE tzntstmps.
+
+    TRY.
+
+        FIND REGEX '[0-9]{4}[0-1]{1}[0-9]{1}[0-3]{1}[0-9]{1}[0-2]{1}[0-9]{1}[0-5]{1}[0-9]{1}[0-5]{1}[0-9]{1}' IN iv_backend_context_token.
+
+        IF sy-subrc = 0.
+          GET TIME STAMP FIELD lv_now.
+          lv_backend_context_token = iv_backend_context_token.
+
+          " Provided bct needs to be lower equal then current timestamp
+          IF lv_backend_context_token >= lv_now.
+            RAISE EXCEPTION TYPE /iwfnd/cx_mgw_tech_exception
+              EXPORTING
+                textid      = /iwfnd/cx_mgw_tech_exception=>future_context_token
+                field_value = iv_backend_context_token.
+          ENDIF.
+
+        ELSE.
+          RAISE EXCEPTION TYPE /iwfnd/cx_mgw_tech_exception
+            EXPORTING
+              textid      = /iwfnd/cx_mgw_tech_exception=>context_token_invalid
+              field_value = iv_backend_context_token.
+        ENDIF.
+
+      CATCH cx_sy_conversion_error.
+        RAISE EXCEPTION TYPE /iwfnd/cx_mgw_tech_exception
+          EXPORTING
+            textid      = /iwfnd/cx_mgw_tech_exception=>context_token_invalid
+            field_value = iv_backend_context_token.
+    ENDTRY.
+
+  ENDMETHOD.
+ENDCLASS.

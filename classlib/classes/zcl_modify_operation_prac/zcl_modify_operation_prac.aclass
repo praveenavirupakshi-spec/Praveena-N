@@ -1,0 +1,105 @@
+CLASS zcl_modify_operation_prac DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+    INTERFACES if_oo_adt_classrun.
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+ENDCLASS.
+
+
+
+CLASS zcl_modify_operation_prac IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+    DATA : lt_booking TYPE TABLE FOR CREATE zi_pr_travel_det\_booking.
+
+*    MODIFY ENTITY zi_pr_travel_det
+*       CREATE FROM VALUE #( (
+*                             %cid = 'Test'
+*                             %data-CurrencyCode = 'INR'
+*                             %data-BookingFee = 207
+*                             %control-CurrencyCode = if_abap_behv=>mk-on
+*                             %control-BookingFee = if_abap_behv=>mk-on ) )
+*
+*      CREATE BY \_booking
+*      FROM VALUE #( (
+*                       %cid_ref = 'Test'
+*                       %target = VALUE #( (
+*                                           %cid = 'Test1'
+*                                           %data-CurrencyCode = 'INR'
+*                                           %data-BookingStatus = 'A'
+*                                           %control-BookingDate = if_abap_behv=>mk-on
+*                                           %control-BookingStatus = if_abap_behv=>mk-on ) )
+*                                              ) )
+*      FAILED FINAL(lt_failed)
+*      MAPPED FINAL(lt_mapped)
+*      REPORTED FINAL(it_reported).
+*
+*
+*    IF lt_failed IS NOT INITIAL.
+*      out->write( 'lt_failed' ).
+*    ELSE.
+*      out->write( lt_mapped ).
+*      COMMIT ENTITIES.
+*    ENDIF.
+
+    "delete operation
+*    MODIFY ENTITY zi_pr_travel_det
+*     DELETE FROM VALUE #(  ( %key-TravelId = '0000004345' ) )
+*          FAILED FINAL(lt_failed1)
+*      MAPPED FINAL(lt_mapped1)
+*      REPORTED FINAL(it_reported1).
+*
+*
+*    IF lt_failed IS NOT INITIAL.
+*      out->write( 'lt_failed' ).
+*    ELSE.
+*      out->write( lt_mapped1 ).
+*      COMMIT ENTITIES.
+*    ENDIF.
+
+
+    "AUTO FILL CID WITH VALUE
+
+*    MODIFY ENTITY zi_pr_travel_det
+*          CREATE AUTO FILL CID WITH VALUE #( (
+*                                %data-CurrencyCode = 'INR'
+*                                %data-BookingFee = 207
+*                                %control-CurrencyCode = if_abap_behv=>mk-on
+*                                %control-BookingFee = if_abap_behv=>mk-on ) )
+*         FAILED FINAL(lt_failed)
+*         MAPPED FINAL(lt_mapped)
+*         REPORTED FINAL(it_reported).
+*
+*
+*    IF lt_failed IS NOT INITIAL.
+*      out->write( 'lt_failed' ).
+*    ELSE.
+*      out->write( lt_mapped ).
+*      COMMIT ENTITIES.
+*    ENDIF.
+
+
+    "AUTO FILL CID FIELDS (Comp1 , comp2 ) with fields
+*
+*  MODIFY ENTITIES OF zi_pr_travel_det
+*    ENTITY travel
+*      UPDATE FIELDS ( BeginDate )
+*        WITH VALUE #( ( %key-TravelId = '0000004348'
+*                        BeginDate = '20240623' ) ).
+*     COMMIT ENTITIES.
+*
+*
+*
+
+    "AUTO FILL CID  SET FIELDS with fields_tab
+
+    MODIFY ENTITY zi_pr_travel_det
+       UPDATE SET FIELDS WITH VALUE #( (
+                                     %key-TravelId = '0000004348'
+                                      BeginDate = '20240930' ) ).
+     COMMIT ENTITIES.
+      ENDMETHOD.
+  ENDCLASS.

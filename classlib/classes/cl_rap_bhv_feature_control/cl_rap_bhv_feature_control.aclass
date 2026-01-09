@@ -1,0 +1,469 @@
+CLASS cl_rap_bhv_feature_control DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+    METHODS constructor IMPORTING iv_entity           TYPE sadl_entity_id
+                                  io_failure_reporter TYPE REF TO if_rap_failure_reporter
+                                  iv_call_kind        TYPE cl_abap_behv_aux=>t_call_kind.
+
+    METHODS prepare_job IMPORTING it_keys                       TYPE STANDARD TABLE
+                                  iv_fill_entity_properties     TYPE abap_bool
+                                  it_requested_elements         TYPE if_rap_transaction_processor=>tt_elements
+                                  it_requested_actions          TYPE string_sorted_table
+                                  it_requested_associations     TYPE string_sorted_table
+                        EXPORTING eo_permission_job             TYPE REF TO cl_abap_behv_pjob
+                                  es_default_entity_properties  TYPE if_rap_transaction_processor=>ty_properties_entity
+                                  et_default_element_properties TYPE if_rap_transaction_processor=>tt_properties_elements_by_name
+                                  et_default_action_properties  TYPE if_rap_transaction_processor=>tt_properties_by_action
+                                  et_default_assoc_properties   TYPE if_rap_transaction_processor=>tt_properties_by_association.
+
+    METHODS evaluate_results IMPORTING iv_fill_entity_properties    TYPE abap_bool
+                                       it_requested_elements        TYPE if_rap_transaction_processor=>tt_elements
+                                       it_requested_actions         TYPE string_sorted_table
+                                       it_requested_associations    TYPE string_sorted_table
+                                       is_default_entity_properties TYPE if_rap_transaction_processor=>ty_properties_entity
+                             EXPORTING et_entity_properties         TYPE if_rap_transaction_processor=>tt_properties_entity_by_tabix
+                                       et_element_properties        TYPE if_rap_transaction_processor=>tt_props_elements_by_tabix
+                                       et_action_properties         TYPE if_rap_transaction_processor=>tt_properties_actions_by_tabix
+                                       et_association_properties    TYPE if_rap_transaction_processor=>tt_props_associations_by_tabix.
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+    CONSTANTS co_techfield_name LIKE cl_abap_behv=>co_techfield_name VALUE cl_abap_behv=>co_techfield_name.
+    DATA mv_entity_name TYPE abp_entity_name.
+    DATA mv_is_draft_entity TYPE abap_bool.
+    DATA mo_failure_reporter  TYPE REF TO if_rap_failure_reporter.
+    DATA mo_exception_handler TYPE REF TO if_sadl_exception_handler.
+    DATA mv_call_kind type cl_abap_behv_aux=>t_call_kind.
+
+    DATA mr_keys TYPE REF TO data.
+    DATA mr_draft_keys TYPE REF TO data.
+    DATA mr_all_keys TYPE REF TO data.
+    DATA mr_permission_request TYPE REF TO data.
+    DATA mr_permission_results TYPE REF TO data.
+    DATA mr_draft_permission_results TYPE REF TO data.
+
+    METHODS _prepare_request IMPORTING iv_fill_entity_properties     TYPE abap_bool
+                                       it_requested_elements         TYPE if_rap_transaction_processor=>tt_elements
+                                       it_requested_actions          TYPE string_sorted_table
+                                       it_requested_associations     TYPE string_sorted_table
+                             EXPORTING er_permission_request         TYPE REF TO data
+                                       es_default_entity_properties  TYPE if_rap_transaction_processor=>ty_properties_entity
+                                       et_default_element_properties TYPE if_rap_transaction_processor=>tt_properties_elements_by_name
+                                       et_default_action_properties  TYPE if_rap_transaction_processor=>tt_properties_by_action
+                                       et_default_assoc_properties   TYPE if_rap_transaction_processor=>tt_properties_by_association.
+    METHODS _evaluate_result IMPORTING it_keys                      TYPE STANDARD TABLE
+                                       it_results                   TYPE STANDARD TABLE
+                                       iv_fill_entity_properties    TYPE abap_bool DEFAULT abap_false
+                                       it_requested_elements        TYPE if_rap_transaction_processor=>tt_elements OPTIONAL
+                                       it_requested_actions         TYPE string_sorted_table OPTIONAL
+                                       it_requested_associations    TYPE string_sorted_table OPTIONAL
+                                       is_default_entity_properties TYPE if_rap_transaction_processor=>ty_properties_entity OPTIONAL
+                             CHANGING  ct_entity_properties         TYPE if_rap_transaction_processor=>tt_properties_entity_by_tabix OPTIONAL
+                                       ct_element_properties        TYPE if_rap_transaction_processor=>tt_props_elements_by_tabix OPTIONAL
+                                       ct_action_properties         TYPE if_rap_transaction_processor=>tt_properties_actions_by_tabix OPTIONAL
+                                       ct_association_properties    TYPE if_rap_transaction_processor=>tt_props_associations_by_tabix OPTIONAL.
+ENDCLASS.
+
+
+
+CLASS CL_RAP_BHV_FEATURE_CONTROL IMPLEMENTATION.
+
+
+  METHOD constructor.
+    mv_entity_name = EXACT #( iv_entity ).
+    mv_is_draft_entity = cl_rap_bhv_rt_entity_metadata=>get( mv_entity_name )->is_draft( ).
+    mo_failure_reporter = io_failure_reporter.
+    mo_exception_handler = cl_sadl_exception_gatekeeper=>get( if_sadl_exception_handler=>at_behavior_impl_call ).
+    mv_call_kind = iv_call_kind.
+  ENDMETHOD.
+
+
+  METHOD evaluate_results.
+    FIELD-SYMBOLS <t_all_keys> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <t_results> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <t_draft_keys> TYPE STANDARD TABLE.
+
+    CLEAR: et_action_properties, et_association_properties, et_element_properties, et_entity_properties.
+
+    IF mv_is_draft_entity = abap_true.
+      ASSIGN mr_all_keys->* TO <t_all_keys>.
+    ELSE.
+      ASSIGN mr_keys->* TO <t_all_keys>.
+    ENDIF.
+
+    IF mr_permission_results IS BOUND.
+      ASSIGN mr_permission_results->* TO FIELD-SYMBOL(<s_results>).
+      ASSIGN COMPONENT co_techfield_name-instances OF STRUCTURE <s_results> TO <t_results>.
+      ASSERT sy-subrc = 0.
+      _evaluate_result( EXPORTING it_keys                      = <t_all_keys>
+                                  it_results                   = <t_results>
+                                  iv_fill_entity_properties    = iv_fill_entity_properties
+                                  it_requested_elements        = it_requested_elements
+                                  it_requested_actions         = it_requested_actions
+                                  it_requested_associations    = it_requested_associations
+                                  is_default_entity_properties = is_default_entity_properties
+                        CHANGING  ct_element_properties        = et_element_properties
+                                  ct_entity_properties         = et_entity_properties
+                                  ct_action_properties         = et_action_properties
+                                  ct_association_properties    = et_association_properties ).
+    ENDIF.
+    IF mv_is_draft_entity = abap_true.
+      ASSIGN mr_draft_keys->* TO <t_draft_keys>.
+      ASSERT sy-subrc = 0.
+      IF NOT <t_draft_keys> IS INITIAL.
+        IF mr_draft_permission_results IS BOUND.
+          ASSIGN mr_draft_permission_results->* TO <s_results>.
+          ASSIGN COMPONENT co_techfield_name-instances OF STRUCTURE <s_results> TO <t_results>.
+          ASSERT sy-subrc = 0.
+          _evaluate_result( EXPORTING it_keys                      = <t_all_keys>
+                                      it_results                   = <t_results>
+                                      iv_fill_entity_properties    = iv_fill_entity_properties
+                                      it_requested_elements        = it_requested_elements
+                                      it_requested_actions         = it_requested_actions
+                                      it_requested_associations    = it_requested_associations
+                                      is_default_entity_properties = is_default_entity_properties
+                            CHANGING  ct_element_properties        = et_element_properties
+                                      ct_entity_properties         = et_entity_properties
+                                      ct_action_properties         = et_action_properties
+                                      ct_association_properties    = et_association_properties ).
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD prepare_job.
+    FIELD-SYMBOLS <t_keys> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <t_draft_keys> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <t_all_keys> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <t_instances> TYPE STANDARD TABLE.
+
+    CLEAR: eo_permission_job.
+
+    _prepare_request( EXPORTING iv_fill_entity_properties     = iv_fill_entity_properties
+                                it_requested_elements         = it_requested_elements
+                                it_requested_actions          = it_requested_actions
+                                it_requested_associations     = it_requested_associations
+                      IMPORTING er_permission_request         = mr_permission_request
+                                es_default_entity_properties  = es_default_entity_properties
+                                et_default_element_properties = et_default_element_properties
+                                et_default_action_properties  = et_default_action_properties
+                                et_default_assoc_properties   = et_default_assoc_properties ).
+
+*---- no dynamics
+    IF mr_permission_request IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    mr_keys = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                              p_op   = cl_abap_behvdescr=>op_virtual_tkey ).
+    ASSIGN mr_keys->* TO <t_keys>.
+    IF mv_is_draft_entity = abap_true.
+      mr_draft_keys = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                      p_op   = cl_abap_behvdescr=>op_virtual_tkey ).
+      ASSIGN mr_draft_keys->* TO <t_draft_keys>.
+      mr_all_keys = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                    p_op   = cl_abap_behvdescr=>op_virtual_tkey ).
+      ASSIGN mr_all_keys->* TO <t_all_keys>.
+      LOOP AT it_keys ASSIGNING FIELD-SYMBOL(<s_tkey>).
+        APPEND INITIAL LINE TO <t_all_keys> ASSIGNING FIELD-SYMBOL(<s_fkey>).
+        <s_fkey> = CORRESPONDING #( <s_tkey> ).
+        cl_rap_bhv_rt_utility=>set_draft_key_to_bhv( EXPORTING is_sadl_instance = <s_tkey>
+                                                     CHANGING  cs_bhv_instance  = <s_fkey> ).
+        IF cl_rap_bhv_rt_utility=>is_draft_instance( <s_tkey> ).
+          APPEND <s_fkey> TO <t_draft_keys>.
+        ELSE.
+          APPEND <s_fkey> TO <t_keys>.
+        ENDIF.
+      ENDLOOP.
+    ELSE.
+      <t_keys> = CORRESPONDING #( it_keys ).
+      ASSIGN <t_keys> TO <t_all_keys>.
+    ENDIF.
+
+    IF mr_permission_request IS BOUND.
+      eo_permission_job = cl_abap_behv_pjob=>create( log = cl_rap_bhv_log_factory=>transaction_permissions( mo_failure_reporter )
+                                                     call_kind = mv_call_kind ).
+      TRY.
+          IF NOT <t_keys> IS INITIAL.
+            DATA(lr_permission_instances) = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                            p_op   = cl_abap_behvdescr=>op_permission
+                                                                            p_kind = if_abap_behv=>typekind-import ).
+            ASSIGN lr_permission_instances->* TO <t_instances>.
+            <t_instances> = CORRESPONDING #( <t_keys> ).
+            mr_permission_results = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                    p_op   = cl_abap_behvdescr=>op_permission
+                                                                    p_kind = if_abap_behv=>typekind-result ).
+            eo_permission_job->add_requests( entity_name = mv_entity_name
+                                             instances   = lr_permission_instances
+                                             requests    = mr_permission_request
+                                             results     = mr_permission_results ).
+          ENDIF.
+          IF mv_is_draft_entity = abap_true
+          AND NOT <t_draft_keys> IS INITIAL.
+            DATA(lr_permission_draft_instances) = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                                  p_op   = cl_abap_behvdescr=>op_permission
+                                                                                  p_kind = if_abap_behv=>typekind-import ).
+            ASSIGN lr_permission_draft_instances->* TO <t_instances>.
+            <t_instances> = CORRESPONDING #( <t_draft_keys> ).
+            mr_draft_permission_results = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                          p_op   = cl_abap_behvdescr=>op_permission
+                                                                          p_kind = if_abap_behv=>typekind-result ).
+            eo_permission_job->add_requests( entity_name = mv_entity_name
+                                             instances   = mr_draft_keys
+                                             requests    = mr_permission_request
+                                             results     = mr_draft_permission_results ).
+          ENDIF.
+        CATCH BEFORE UNWIND cx_abap_behv_runtime_error INTO DATA(lx_behv).
+          mo_exception_handler->handle( lx_behv ).
+      ENDTRY.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _evaluate_result.
+    FIELD-SYMBOLS <feature> TYPE if_abap_behv=>t_xflag. "cl_abap_behv_load=>t_feature_features.
+    FIELD-SYMBOLS <s_fields> TYPE data.
+    FIELD-SYMBOLS <s_actions> TYPE data.
+    FIELD-SYMBOLS <s_associations> TYPE data.
+    FIELD-SYMBOLS <flag> TYPE abp_behv_flag.
+
+*----- evaluate dynamic results
+    LOOP AT it_results ASSIGNING FIELD-SYMBOL(<s_result>).
+      ASSIGN COMPONENT co_techfield_name-tky OF STRUCTURE <s_result> TO FIELD-SYMBOL(<s_tky>).
+      ASSERT sy-subrc = 0.
+      DATA(lv_tabix) = line_index( it_keys[ (co_techfield_name-tky) = <s_tky> ] ). "sequential read - can be improved with separate sorted index mapping table
+      IF lv_tabix IS INITIAL.
+        RAISE EXCEPTION cx_rap_bhv_resp_invalid_key=>create( iv_entity    = mv_entity_name
+                                                             iv_method    = 'FEATURE_CHECK'
+                                                             iv_parameter = 'RESULT' ). " the BO implementation must only send features (aka properties) for the requested keys
+      ENDIF.
+
+*----- entity properties
+      IF iv_fill_entity_properties = abap_true.
+        ASSIGN COMPONENT co_techfield_name-update OF STRUCTURE <s_result> TO <feature>.
+        IF sy-subrc = 0.
+          INSERT VALUE #( tabix = lv_tabix ) INTO TABLE ct_entity_properties ASSIGNING FIELD-SYMBOL(<s_entity_properties>).
+          <s_entity_properties>-properties-delete_enabled = is_default_entity_properties-delete_enabled. " no typo! Needed in case component %UPDATE exists but %DELETE doesn't
+          IF <feature> = if_abap_behv=>fc-o-enabled.
+            <s_entity_properties>-properties-update_enabled = abap_true.
+          ELSE. "IF <feature> = if_abap_behv=>fc-o-disabled.
+            <s_entity_properties>-properties-update_enabled = abap_false.
+          ENDIF.
+        ELSE.
+          UNASSIGN <s_entity_properties>.
+        ENDIF.
+        ASSIGN COMPONENT co_techfield_name-delete OF STRUCTURE <s_result> TO <feature>.
+        IF sy-subrc = 0.
+          IF NOT <s_entity_properties> IS ASSIGNED.
+            INSERT VALUE #( tabix = lv_tabix ) INTO TABLE ct_entity_properties ASSIGNING <s_entity_properties>.
+            <s_entity_properties>-properties-update_enabled = is_default_entity_properties-update_enabled. " no typo! Needed in case component %DELETE exists but %UPDATE doesn't
+          ENDIF.
+          IF <feature> = if_abap_behv=>fc-o-enabled.
+            <s_entity_properties>-properties-delete_enabled = abap_true.
+          ELSE. "IF <feature> = if_abap_behv=>fc-o-disabled.
+            <s_entity_properties>-properties-delete_enabled = abap_false.
+          ENDIF.
+        ENDIF.
+      ENDIF.
+
+*----- action properties
+      IF NOT it_requested_actions IS INITIAL.
+        ASSIGN COMPONENT co_techfield_name-action OF STRUCTURE <s_result> TO <s_actions>.
+        IF sy-subrc = 0.
+          LOOP AT it_requested_actions ASSIGNING FIELD-SYMBOL(<action_name>).
+            ASSIGN COMPONENT <action_name> OF STRUCTURE <s_actions> TO <feature>.
+            CHECK sy-subrc = 0.
+            INSERT VALUE #( tabix = lv_tabix action = <action_name> ) INTO TABLE ct_action_properties ASSIGNING FIELD-SYMBOL(<s_action_properties>).
+            IF <feature> = if_abap_behv=>fc-o-enabled.
+              <s_action_properties>-properties-enabled = abap_true.
+            ELSE. "IF <feature> = if_abap_behv=>fc-o-disabled.
+              <s_action_properties>-properties-enabled = abap_false.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
+
+*----- association properties
+      IF NOT it_requested_associations IS INITIAL.
+        ASSIGN COMPONENT co_techfield_name-assoc OF STRUCTURE <s_result> TO <s_associations>.
+        IF sy-subrc = 0.
+          LOOP AT it_requested_associations ASSIGNING FIELD-SYMBOL(<assoc_name>).
+            ASSIGN COMPONENT <assoc_name> OF STRUCTURE <s_associations> TO <feature>.
+            CHECK sy-subrc = 0.
+            INSERT VALUE #( tabix = lv_tabix association = <assoc_name> )
+            INTO TABLE ct_association_properties ASSIGNING FIELD-SYMBOL(<s_association_properties>).
+            <s_association_properties>-properties-enabled = abap_true.
+            IF <feature> = if_abap_behv=>fc-o-enabled.
+              <s_association_properties>-properties-create_enabled = abap_true.
+            ELSE. "IF <feature> = if_abap_behv=>fc-o-disabled.
+              <s_association_properties>-properties-create_enabled = abap_false.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
+
+*----- field properties
+      IF NOT it_requested_elements IS INITIAL.
+        ASSIGN COMPONENT co_techfield_name-field OF STRUCTURE <s_result> TO <s_fields>.
+        IF sy-subrc = 0.
+          ASSIGN mr_permission_request->* TO FIELD-SYMBOL(<s_request>).
+          ASSERT sy-subrc = 0.
+          ASSIGN COMPONENT co_techfield_name-field OF STRUCTURE <s_request> TO FIELD-SYMBOL(<s_field_request>).
+          ASSERT sy-subrc = 0.
+          LOOP AT it_requested_elements ASSIGNING FIELD-SYMBOL(<element_name>).
+            ASSIGN COMPONENT <element_name> OF STRUCTURE <s_field_request> TO <flag>.
+            ASSERT sy-subrc = 0.
+            CHECK <flag> = if_abap_behv=>mk-on.
+            ASSIGN COMPONENT <element_name> OF STRUCTURE <s_fields> TO <feature>.
+            CHECK sy-subrc = 0.
+            INSERT VALUE #( element_name = <element_name>  tabix = lv_tabix ) INTO TABLE ct_element_properties ASSIGNING FIELD-SYMBOL(<s_element_properties>).
+            IF <feature> = if_abap_behv=>perm-f-unrestricted.
+              <s_element_properties>-properties-update_enabled = abap_true.
+              <s_element_properties>-properties-mandatory = abap_false.
+              <s_element_properties>-properties-hidden = abap_false.
+            ELSEIF <feature> = if_abap_behv=>perm-f-read_only
+                OR <feature> = if_abap_behv=>perm-f-read_only_update.
+              <s_element_properties>-properties-update_enabled = abap_false.
+              <s_element_properties>-properties-mandatory = abap_false.
+              <s_element_properties>-properties-hidden = abap_false.
+            ELSEIF <feature> = if_abap_behv=>perm-f-mandatory.
+              <s_element_properties>-properties-update_enabled = abap_true.
+              <s_element_properties>-properties-mandatory = abap_true.
+              <s_element_properties>-properties-hidden = abap_false.
+            ELSE. "IF <feature> = if_abap_behv=>fc-f-not_applicable.
+              <s_element_properties>-properties-update_enabled = abap_false.
+              <s_element_properties>-properties-mandatory = abap_false.
+              <s_element_properties>-properties-hidden = abap_false. "abap_true.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _prepare_request.
+    FIELD-SYMBOLS <flag> TYPE abp_behv_flag.
+    FIELD-SYMBOLS <s_fields> TYPE data.
+    FIELD-SYMBOLS <s_actions> TYPE data.
+    FIELD-SYMBOLS <s_associations> TYPE data.
+
+
+    CLEAR:
+      er_permission_request,
+      es_default_entity_properties, et_default_element_properties,
+      et_default_action_properties, et_default_assoc_properties.
+
+    DATA(lo_entity_metadata) = cl_rap_bhv_rt_entity_metadata=>get( mv_entity_name ).
+
+    IF iv_fill_entity_properties = abap_true.
+      DATA(ls_entity_control) = lo_entity_metadata->get_entity_control( ).
+      es_default_entity_properties-update_enabled = ls_entity_control-update_enabled.
+      es_default_entity_properties-delete_enabled = ls_entity_control-delete_enabled.
+      IF ls_entity_control-update_enabled_instance = abap_true
+      OR ls_entity_control-update_enabled_global = abap_true.
+        er_permission_request = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                p_op   = cl_abap_behvdescr=>op_permission
+                                                                p_kind = if_abap_behv=>typekind-request ).
+        ASSIGN er_permission_request->* TO FIELD-SYMBOL(<s_request>).
+        ASSIGN COMPONENT co_techfield_name-update OF STRUCTURE <s_request> TO <flag>.
+        ASSERT sy-subrc = 0.
+        <flag> = if_abap_behv=>mk-on.
+      ENDIF.
+      IF ls_entity_control-delete_enabled_instance = abap_true
+      OR ls_entity_control-delete_enabled_global = abap_true.
+        IF er_permission_request IS INITIAL.
+          er_permission_request = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                  p_op   = cl_abap_behvdescr=>op_permission
+                                                                  p_kind = if_abap_behv=>typekind-request ).
+        ENDIF.
+        ASSIGN er_permission_request->* TO <s_request>.
+        ASSIGN COMPONENT co_techfield_name-delete OF STRUCTURE <s_request> TO <flag>.
+        ASSERT sy-subrc = 0.
+        <flag> = if_abap_behv=>mk-on.
+      ENDIF.
+    ENDIF.
+
+    IF NOT it_requested_elements IS INITIAL.
+      LOOP AT it_requested_elements ASSIGNING FIELD-SYMBOL(<element_name>).
+        DATA(ls_element_control) = lo_entity_metadata->get_element_control( EXACT #( <element_name> ) ).
+
+        INSERT VALUE #( element_name = <element_name>
+                        properties-mandatory = COND #( WHEN ls_element_control-mandatory = abap_true " excludes mandatory : create, which isn't relevant here
+                                                               " because dynamic features can only be requested for instances which have already been created
+                                                       THEN abap_true
+                                                       ELSE abap_false )
+                        properties-update_enabled = COND abap_bool( WHEN ls_element_control-read_only = abap_false AND ls_element_control-read_only_at_update = abap_false
+                                                                    THEN abap_true
+                                                                    ELSE abap_false ) )
+        INTO TABLE et_default_element_properties.
+        CHECK ls_element_control-instance = abap_true.
+        IF er_permission_request IS INITIAL.
+          er_permission_request = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                  p_op   = cl_abap_behvdescr=>op_permission
+                                                                  p_kind = if_abap_behv=>typekind-request ).
+        ENDIF.
+        IF NOT <s_fields> IS ASSIGNED.
+          ASSIGN er_permission_request->* TO <s_request>.
+          ASSIGN COMPONENT co_techfield_name-field OF STRUCTURE <s_request> TO <s_fields>.
+          ASSERT sy-subrc = 0.
+        ENDIF.
+        ASSIGN COMPONENT <element_name> OF STRUCTURE <s_fields> TO <flag>.
+        ASSERT sy-subrc = 0.
+        <flag> = if_abap_behv=>mk-on.
+      ENDLOOP.
+    ENDIF.
+
+    IF NOT it_requested_actions IS INITIAL.
+      LOOP AT it_requested_actions ASSIGNING FIELD-SYMBOL(<action_name>).
+        INSERT VALUE #( action = <action_name>
+                        properties-enabled = abap_true )
+        INTO TABLE et_default_action_properties.
+        DATA(ls_action_control) = lo_entity_metadata->get_custom_operation_control( EXACT #( <action_name> ) ).
+        CHECK ls_action_control-instance = abap_true
+           OR ls_action_control-global = abap_true.
+        IF er_permission_request IS INITIAL.
+          er_permission_request = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                  p_op   = cl_abap_behvdescr=>op_permission
+                                                                  p_kind = if_abap_behv=>typekind-request ).
+        ENDIF.
+        ASSIGN er_permission_request->* TO <s_request>.
+        IF NOT <s_actions> IS ASSIGNED.
+          ASSIGN COMPONENT co_techfield_name-action OF STRUCTURE <s_request> TO <s_actions>.
+          ASSERT sy-subrc = 0.
+        ENDIF.
+        ASSIGN COMPONENT <action_name> OF STRUCTURE <s_actions> TO <flag>.
+        ASSERT sy-subrc = 0.
+        <flag> = if_abap_behv=>mk-on.
+      ENDLOOP.
+    ENDIF.
+
+    IF NOT it_requested_associations IS INITIAL.
+      LOOP AT it_requested_associations ASSIGNING FIELD-SYMBOL(<assoc_name>).
+        DATA(ls_association_control) = lo_entity_metadata->get_association_control( EXACT #( <assoc_name> ) ).
+        INSERT VALUE #( association = <assoc_name>
+                        properties = VALUE #( enabled        = abap_true
+                                              create_enabled = ls_association_control-create_enabled ) )
+        INTO TABLE et_default_assoc_properties.
+        CHECK ls_association_control-instance = abap_true
+           OR ls_association_control-global = abap_true.
+        IF er_permission_request IS INITIAL.
+          er_permission_request = cl_abap_behvdescr=>create_data( p_name = mv_entity_name
+                                                                  p_op   = cl_abap_behvdescr=>op_permission
+                                                                  p_kind = if_abap_behv=>typekind-request ).
+        ENDIF.
+        ASSIGN er_permission_request->* TO <s_request>.
+        IF NOT <s_associations> IS ASSIGNED.
+          ASSIGN COMPONENT co_techfield_name-assoc OF STRUCTURE <s_request> TO <s_associations>.
+          ASSERT sy-subrc = 0.
+        ENDIF.
+        ASSIGN COMPONENT <assoc_name> OF STRUCTURE <s_associations> TO <flag>.
+        ASSERT sy-subrc = 0.
+        <flag> = if_abap_behv=>mk-on.
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.

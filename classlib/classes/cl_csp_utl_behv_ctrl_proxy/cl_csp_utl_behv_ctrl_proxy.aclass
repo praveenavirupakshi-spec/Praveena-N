@@ -1,0 +1,50 @@
+CLASS cl_csp_utl_behv_ctrl_proxy DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PRIVATE
+  GLOBAL FRIENDS cl_csp_utl_behv_ctrl_factory.
+
+  PUBLIC SECTION.
+    INTERFACES if_csp_utl_behv_ctrl_proxy.
+  PRIVATE SECTION.
+ENDCLASS.
+
+
+
+CLASS CL_CSP_UTL_BEHV_CTRL_PROXY IMPLEMENTATION.
+
+
+  METHOD if_csp_utl_behv_ctrl_proxy~call_action_handlers.
+    DATA(lo_action_job) = lcl_abap_behv_job=>get_instance( )->create( io_log              = io_log
+                                                                      it_activity_request = it_action_request ).
+    lcl_abap_behv_ctrl=>get_instance( )->call_handlers( lo_action_job ).
+  ENDMETHOD.
+
+
+  METHOD if_csp_utl_behv_ctrl_proxy~call_numbering_handlers.
+    DATA(lo_numbering_job) = lcl_abap_behv_njob=>get_instance( )->create( io_log             = io_log
+                                                                          it_behavior_change = it_behavior_change ).
+    lcl_abap_behv_ctrl=>get_instance( )->call_handlers( lo_numbering_job ).
+  ENDMETHOD.
+
+
+  METHOD if_csp_utl_behv_ctrl_proxy~call_read_handlers.
+
+    DATA(lo_read_job) = lcl_abap_behv_rjob=>get_instance( )->create( io_log               = io_log
+                                                                     it_retrieval_request = it_retrieval_request
+                                                                     iv_in_local_mode     = iv_in_local_mode ).
+
+
+    lcl_abap_behv_ctrl=>get_instance( )->call_readers( it_root_entity_name = it_root_entity_name
+                                                       io_job              = lo_read_job ).
+  ENDMETHOD.
+
+
+  METHOD if_csp_utl_behv_ctrl_proxy~execute_activate.
+    DATA(lo_modify_job) = lcl_abap_behv_mjob=>get_instance( )->create( io_log             = io_log
+                                                                       it_behavior_change = it_behavior_change
+                                                                       iv_in_local_mode   = abap_true
+                                                                       iv_draft_activate  = abap_true ).
+    lcl_abap_behv_ctrl=>get_instance( )->execute_activate( lo_modify_job ).
+  ENDMETHOD.
+ENDCLASS.

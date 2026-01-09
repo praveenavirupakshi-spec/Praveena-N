@@ -1,0 +1,135 @@
+CLASS lhc_travel DEFINITION INHERITING FROM cl_abap_behavior_handler.
+  PRIVATE SECTION.
+
+    METHODS get_instance_features FOR INSTANCE FEATURES
+      IMPORTING keys REQUEST requested_features FOR travel RESULT result.
+
+    METHODS get_global_authorizations FOR GLOBAL AUTHORIZATION
+      IMPORTING REQUEST requested_authorizations FOR travel RESULT result.
+
+    METHODS create FOR MODIFY
+      IMPORTING entities FOR CREATE travel.
+
+    METHODS update FOR MODIFY
+      IMPORTING entities FOR UPDATE travel.
+
+    METHODS delete FOR MODIFY
+      IMPORTING keys FOR DELETE travel.
+
+    METHODS read FOR READ
+      IMPORTING keys FOR READ travel RESULT result.
+
+    METHODS lock FOR LOCK
+      IMPORTING keys FOR LOCK travel.
+
+    METHODS rba_Booking FOR READ
+      IMPORTING keys_rba FOR READ travel\_Booking FULL result_requested RESULT result LINK association_links.
+
+
+    TYPES : tt_failed   TYPE TABLE FOR FAILED  zi_pr_travel_det_unmanaged\\travel,
+            tt_reported TYPE TABLE FOR REPORTED  zi_pr_travel_det_unmanaged\\travel.
+
+    METHODS cba_Booking FOR MODIFY
+      IMPORTING entities_cba FOR CREATE travel\_Booking.
+    METHODS map_messages
+      IMPORTING
+        cid          TYPE abp_behv_cid
+        messages     TYPE /dmo/t_message
+      EXPORTING
+        failed_added TYPE abap_boolean
+      CHANGING
+        failed       TYPE tt_failed
+        reported     TYPE tt_reported.
+
+ENDCLASS.
+
+CLASS lhc_travel IMPLEMENTATION.
+
+  METHOD get_instance_features.
+  ENDMETHOD.
+
+  METHOD get_global_authorizations.
+  ENDMETHOD.
+
+  METHOD create.
+    DATA: ls_travel_in    TYPE /dmo/travel,
+          ls_travel_res   TYPE /dmo/travel,
+          lv_failed_added TYPE abap_boolean,
+          lt_messages     TYPE /dmo/t_message.
+
+
+    LOOP AT entities ASSIGNING FIELD-SYMBOL(<fs_entity>).
+
+      ls_travel_in = CORRESPONDING #( <fs_entity> MAPPING FROM ENTITY USING CONTROL ).
+
+      CALL FUNCTION '/DMO/FLIGHT_TRAVEL_CREATE'
+        EXPORTING
+          is_travel         = CORRESPONDING /dmo/s_travel_in( ls_travel_in )
+*         it_booking        =
+*         it_booking_supplement =
+          iv_numbering_mode = /dmo/if_flight_legacy=>numbering_mode-late
+        IMPORTING
+          es_travel         = ls_travel_res
+*         et_booking        =
+*         et_booking_supplement =
+          et_messages       = lt_messages.
+
+
+      map_messages(
+         EXPORTING
+           cid = <fs_entity>-%cid
+           messages = lt_messages
+         IMPORTING
+           failed_added = lv_failed_added
+         CHANGING
+           failed = failed-travel
+           reported = reported-travel ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD update.
+  ENDMETHOD.
+
+  METHOD delete.
+  ENDMETHOD.
+
+  METHOD read.
+  ENDMETHOD.
+
+  METHOD lock.
+  ENDMETHOD.
+
+  METHOD rba_Booking.
+  ENDMETHOD.
+
+  METHOD cba_Booking.
+  ENDMETHOD.
+
+
+  METHOD map_messages.
+  failed_added = abap_false.
+
+  loop at messages assigning FIELD-SYMBOL(<ls_message>).
+
+    if <ls_message>-msgty = 'E' or <ls_message>-msgty = 'A'.
+     APPEND VALUE #( %cid = cid
+                      ) to failed.
+     failed_added = abap_true.
+    ENDIF.
+
+    reported = VALUE #( ( %cid = cid
+                          %msg = new_message(
+                                   id       = <ls_message>-msgid
+                                   number   = <ls_message>-msgno
+                                   severity = if_abap_behv_message=>severity-error
+                                   v1       = <ls_message>-msgv1
+                                   v2       = <ls_message>-msgv2
+                                   v3       = <ls_message>-msgv3
+                                   v4       = <ls_message>-msgv4
+                                 ) ) ).
+
+  endloop.
+
+  ENDMETHOD.
+
+ENDCLASS.

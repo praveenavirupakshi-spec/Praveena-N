@@ -1,0 +1,1623 @@
+class CL_SZN_NUMBER_RANGE definition
+  public
+  final
+  create public .
+
+public section.
+
+  types:
+    BEGIN OF ty_objects,
+        objects TYPE tnro-object,
+      END OF  ty_objects .
+  types:
+    tt_objects TYPE STANDARD TABLE OF ty_objects WITH DEFAULT KEY .
+  types:
+    BEGIN OF ty_nr_opt,
+        bl_basis TYPE flag,
+      END OF ty_nr_opt .
+  types:
+    BEGIN OF ty_last_request,
+        trkorr TYPE trkorr,
+        date   TYPE sy-datum,
+        user   TYPE sy-uname,
+      END OF ty_last_request .
+  types:
+    BEGIN OF ty_iv_opt,
+        last_request TYPE ty_last_request,
+      END OF ty_iv_opt .
+  types:
+    BEGIN OF ty_nriv_key,
+      client    TYPE sy-mandt,
+      object    TYPE nrobj,
+      subobject TYPE nrsobj,
+      nrrangenr TYPE nrnr,
+      toyear    TYPE nryear,
+    END OF ty_nriv_key .
+  types:
+    BEGIN OF ty_intparam,
+      nriv_key TYPE ty_nriv_key,
+      no_data  TYPE flag.
+      INCLUDE TYPE ty_iv_opt.
+  TYPES: END OF ty_intparam .
+  types:
+    BEGIN OF ty_trace,
+           object       TYPE nrobj,
+           subobject    TYPE nrsobj,
+           nrrangenr    TYPE nrnr,
+           toyear       TYPE nryear,
+           instanz      TYPE nrinstlg,
+           rollflag     TYPE tdbool,
+           srtf         TYPE indx_srtf2,
+           fromnr       TYPE nrfrom,
+           tonumber     TYPE nrto,
+           nrlevel      TYPE nrlevel,
+           buffer       TYPE nrbuffer,
+           buffer_text  TYPE char30,
+           nr_date      TYPE sy-datum,
+           nr_time      TYPE sy-uzeit,
+           nr_user      TYPE sy-uname,
+           nr_date_chan TYPE sy-datum,
+           nr_time_chan TYPE sy-uzeit,
+           nr_user_chan TYPE sy-uname,
+           im_quantity  TYPE nrquan,
+           im_toyear    TYPE nryear,
+           im_ignore(1) TYPE c,
+           ex_number    TYPE nrlevel,
+           ex_quantity  TYPE nrquan,
+           ex_return    TYPE nrreturn.
+  TYPES: END OF ty_trace .
+  types:
+    BEGIN OF ty_check_object,
+"!       Structure for object
+           object   TYPE nrobj,
+           program  TYPE sycprog,
+           basis(1) TYPE c,
+         END OF ty_check_object .
+  types:
+    tt_check_object TYPE STANDARD TABLE OF ty_check_object .
+
+  class-data:
+    gt_parameter TYPE SORTED TABLE OF ty_intparam WITH UNIQUE KEY nriv_key .
+  constants C_TRKORR type CHAR30 value 'TRKORR' ##NO_TEXT.
+  class-data TRKORR type TRKORR .
+  class-data GT_INTERVALS type NRIV_TT .
+  constants C_NO_AUTHORITY type CHAR1 value 'A' ##NO_TEXT.
+  constants C_NOT_EXISTS type CHAR1 value 'E' ##NO_TEXT.
+
+  class-methods CHECK_AUTHORITY
+    importing
+      !IV_OBJECT type NROBJ
+    returning
+      value(RV_AUTHORITY) type CHAR1 .
+  class-methods ERROR_HANDLING
+    importing
+      !IV_OBJECT type NROBJ
+      !IS_ERROR type INRER
+      !IT_INTERVALS type INRIV_TT
+      !IT_ERROR_IV type INRIV_TT
+    raising
+      CX_NUMBER_RANGES .
+  class-methods WRITE_CHANGE_DOCUMENTS
+    importing
+      !OBJECTID type CDOBJECTV
+      !TCODE type CDTCODE
+      !OBJECT_CHANGE_INDICATOR type CDCHNGINDH default 'U'
+      !XINRG1 type CL_NRINTERVAL_CHDO=>TT_INRG1 optional
+      !YINRG1 type CL_NRINTERVAL_CHDO=>TT_INRG1 optional
+      !UPD_INRG1 type CDCHNGINDH default SPACE
+      !XINRIV type CL_NRINTERVAL_CHDO=>TT_INRIV optional
+      !YINRIV type CL_NRINTERVAL_CHDO=>TT_INRIV optional
+      !UPD_INRIV type CDCHNGINDH default SPACE
+      !XTNRGT type CL_NRINTERVAL_CHDO=>TT_TNRGT optional
+      !YTNRGT type CL_NRINTERVAL_CHDO=>TT_TNRGT optional
+      !UPD_TNRGT type CDCHNGINDH default SPACE
+    exporting
+      value(CHANGENUMBER) type CDCHANGENR
+    raising
+      CX_NUMBER_RANGES .
+  class-methods CHECK_LOCAL_OBJECT
+    importing
+      !IV_NR_OBJECT type NROBJ
+    returning
+      value(RV_BASIS) type ABAP_BOOL .
+  class-methods CHECK_WHITELIST
+    importing
+      !IV_OBJECT type SOBJ_NAME
+      !IV_TYPE type TROBJTYPE
+      !IV_API_NAME type IF_ARS_GENERIC_CALL_CHECK=>TY_API_NAME
+    returning
+      value(RV_NO_WHITELIST) type ABAP_BOOL .
+  class-methods WRITE_TRANSPORT_ENTRY
+    importing
+      !IV_OBJECT type NROBJ
+      !IV_OBJECT_TYPE type TROBJTYPE
+      !IV_DEVCLASS type DEVCLASS optional
+      !IV_CORRNR type TRKORR optional
+      !IV_INTERVAL type INRIV_TT optional
+    exporting
+      value(RT_MESSAGES) type CTS_MESSAGES
+    returning
+      value(RV_RETURNCODE) type SYST_SUBRC .
+  class-methods ADJUST_BOUNDARIES
+    importing
+      !LENGTH type NROBJLEN
+    changing
+      !NUMBER type NRFROM
+    returning
+      value(RV_ERROR) type ABAP_BOOL .
+  class-methods GET_BLACKLIST
+    importing
+      !IV_OBJECT type NROBJ
+      !IV_API_NAME type IF_ARS_GENERIC_CALL_CHECK=>TY_API_NAME
+      !IV_OBJECT_TYPE type TROBJTYPE optional
+      !IV_ACTIVITY type IF_ABAP_LANGUAGE_VERSION=>TY_ACTIVITY optional
+      !IV_DEVCLASS type DEVCLASS optional
+      !IV_CALLER type PROGNAME optional
+    returning
+      value(RV_BASIS) type CHAR1 .
+  class-methods GET_IV_OPTION
+    importing
+      !IS_NRIV_KEY type TY_NRIV_KEY
+      !IV_PARAMETER type CHAR30 optional
+    exporting
+      !ES_PARAMETER type TY_IV_OPT
+    returning
+      value(R_VALUE) type FLAG .
+  class-methods GET_TRCORR
+    exporting
+      !ES_TRKORR type TRKORR .
+  class-methods SET_TRCORR
+    importing
+      value(IS_TRKORR) type TRKORR .
+  class-methods WRITE_IV_OPTION
+    importing
+      value(IS_NRIV_KEY) type TY_NRIV_KEY
+      !IV_PARAMETER type TY_IV_OPT .
+  class-methods SET_INTERVALS_000_CURRENT
+    importing
+      !IT_INTERVALS type NRIV_TT .
+  class-methods GET_INTERVALS_000_CURRENT
+    importing
+      !IT_CLIENT type SY-MANDT
+    exporting
+      !ET_INTERVALS type NRIV_TT .
+  class-methods NAMING_CHECK
+    importing
+      !IV_NR_OBJECT type NROBJ
+      !IV_DEVCLASS type TADIR-DEVCLASS optional
+      !IV_ADT_UI_CHECK type ABAP_BOOL optional
+    returning
+      value(RV_VALID_NAME) type ABAP_BOOL .
+  class-methods SPECIAL_HANDLING_AIM
+    returning
+      value(RV_SPECIAL_HANDLING) type ABAP_BOOL .
+  class-methods SPECIAL_HANDLING_GUI
+    returning
+      value(RV_SPECIAL_HANDLING) type ABAP_BOOL .
+  class-methods GET_CLIENT_ROLE
+    returning
+      value(RV_CLIENT_TYPE) type NRIV_CLIENT_TYPE .
+  class-methods SPECIAL_HANDLING_SERVER
+    returning
+      value(RV_SPECIAL_HANDLING) type ABAP_BOOL .
+  class-methods CHECK_MIXED_PARALLEL
+    importing
+      !IV_NR_RANGE_NR type CL_NUMBERRANGE_RUNTIME=>NR_INTERVAL
+      !IV_OBJECT type CL_NUMBERRANGE_RUNTIME=>NR_OBJECT
+      !IV_SUBOBJECT type CL_NUMBERRANGE_RUNTIME=>NR_SUBOBJECT default SPACE
+      !IV_TOYEAR type CL_NUMBERRANGE_RUNTIME=>NR_TOYEAR default '0000'
+    returning
+      value(RV_USED_MIXED) type ABAP_BOOL
+    raising
+      CX_NUMBER_RANGES .
+PROTECTED SECTION.
+private section.
+
+  class-data GT_CHECKED_OBJECTS type TT_CHECK_OBJECT .
+  class-data:
+    BEGIN OF GV_SPEC_GUI,
+           _valid               TYPE abap_bool,
+           special_handling_gui TYPE abap_bool,
+    END OF GV_SPEC_GUI .
+  class-data:
+    BEGIN OF GV_SPEC_AIM,
+           _valid               TYPE abap_bool,
+           special_handling_aim TYPE abap_bool,
+    END OF GV_SPEC_AIM .
+  constants C_GUI type NROPTNAME value 'SPECIAL_HANDLING_GUI' ##NO_TEXT.
+  constants C_AIM type NROPTNAME value 'SPECIAL_HANDLING_AIM' ##NO_TEXT.
+  constants C_SERVER type NROPTNAME value 'SPECIAL_HANDLING_SERVER' ##NO_TEXT.
+  class-data:
+    BEGIN OF GV_SPEC_SERVER,
+           _valid                  TYPE abap_bool,
+           special_handling_server TYPE abap_bool,
+    END OF GV_SPEC_SERVER .
+
+  class-methods CHECK_FOR_PREDELIVER
+    importing
+      !IV_NR_OBJECT type NROBJ
+    returning
+      value(RV_BASIS) type ABAP_BOOL .
+ENDCLASS.
+
+
+
+CLASS CL_SZN_NUMBER_RANGE IMPLEMENTATION.
+
+
+  METHOD adjust_boundaries.
+
+    DATA: lv_datatype TYPE dd01v-datatype.
+
+
+    FIELD-SYMBOLS <number> TYPE any.
+
+*   check number length
+    DATA(lv_number) = number.
+    IF strlen( lv_number ) > length.
+      DATA(lv_length) = length.
+      SHIFT lv_length LEFT DELETING LEADING '0'.
+      RAISE EXCEPTION TYPE cx_nr_root
+                    MESSAGE ID     'NR'
+                    TYPE   'E'
+                    NUMBER '405'
+                    WITH   lv_number lv_length.
+    ENDIF.
+
+*   insert leading zeroes
+    ASSIGN number(length) TO <number>.
+    CALL FUNCTION 'NUMERIC_CHECK'
+      EXPORTING
+        string_in  = <number>
+      IMPORTING
+        string_out = <number>
+        htype      = lv_datatype.
+
+*   type c --> delete leading spaces (numbers with characters)
+    IF lv_datatype = 'CHAR' AND number <> space.
+      WHILE number(1) = space.
+        SHIFT number.
+      ENDWHILE.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD check_authority.
+
+    DATA: lv_zdm_running TYPE boole_d.
+
+*   zero downtime --> only display authority
+    CALL FUNCTION 'UPGRUNT_CHECK_ZDM_RUNNING'
+         IMPORTING
+           ev_zdm_running = lv_zdm_running.
+
+*   no changes are allowed on productive system during zero downtime
+    IF lv_zdm_running = 'B'.
+      rv_authority = 'D'.
+      RETURN.
+    ENDIF.
+
+*   authority = 'N'  no authority
+*   authority = 'U'  interval maintenance
+*   authority = 'L'  maintenance of number level
+*   authority = 'D'  display
+*   authority = 'A'  all
+
+    rv_authority = 'N'.
+    AUTHORITY-CHECK OBJECT 'S_NUMBER'
+                        ID 'NROBJ' FIELD iv_object
+                        ID 'ACTVT' FIELD '*'.
+    IF sy-subrc = 0.
+       rv_authority = 'A'.
+    ELSE.
+      AUTHORITY-CHECK OBJECT 'S_NUMBER'
+                          ID 'NROBJ' FIELD iv_object
+                          ID 'ACTVT' FIELD '02'.
+      IF sy-subrc = 0.
+        rv_authority = 'U'.
+      ELSE.
+        AUTHORITY-CHECK OBJECT 'S_NUMBER'
+                        ID 'NROBJ' FIELD iv_object
+                        ID 'ACTVT' FIELD '11'.
+        IF sy-subrc = 0.
+          rv_authority = 'L'.
+        ELSE.
+          AUTHORITY-CHECK OBJECT 'S_NUMBER'
+                        ID 'NROBJ' FIELD iv_object
+                        ID 'ACTVT' FIELD '03'.
+          IF sy-subrc = 0.
+            rv_authority = 'D'.
+          ENDIF.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD check_for_predeliver.
+
+    DATA lt_nrob TYPE TABLE OF tnro.
+
+    APPEND VALUE #( object = 'ACT_SERV_N' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AFFW_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ANLAGENNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AP-DUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AP-DUM1' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AP-DUM2' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AUFTEILER' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AUFTRAG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AUF_PLAN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'AUF_RUECK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'BANF' ) TO lt_nrob.
+    APPEND VALUE #( object = 'BEZIEHUNG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'BGMK_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'BONUS' ) TO lt_nrob.
+    APPEND VALUE #( object = 'BP_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CAS_ADRLIS' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT APLAT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT KST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT PROJ' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT_NK04' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT_NK06' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CATT_NK08' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CMF_PROTOK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COCB_CRID' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COCB_MSID' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COCB_TXTID' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COKEY' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COPA_IST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COPA_OBJ' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COPA_PLAN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COPCA-PHNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'COPCA_OBJ' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CO_ABRECHN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CRM_EIFDBK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CR_ARBPL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CR_HIERAR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CR_KAPA' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CUOB_KNNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'CU_INOB' ) TO lt_nrob.
+    APPEND VALUE #( object = 'DEBITOR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'DOKUMENT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'DOK_VAULT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EANGEWICHT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EDIARCHIV' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EINKBELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EQUIP_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EUROPARTNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EW_KUNDE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EW_PROTNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'EXPIMP' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FD_IDENT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FHM_CRFH' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FIAA-BELNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FIMC_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FIMC_SETNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FI_RECEIPT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FM_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FM_BELEG2' ) TO lt_nrob.
+    APPEND VALUE #( object = 'FORMEL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_BUCHEN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_GLOBAL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_LOCAL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_OBJECT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_RECID' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_ROLLUP' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GL_TEST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'GRUNDBUCH' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ILOA' ) TO lt_nrob.
+    APPEND VALUE #( object = 'IMPT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'IMRG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'IM_POSNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'INET' ) TO lt_nrob.
+    APPEND VALUE #( object = 'INFOSATZ' ) TO lt_nrob.
+    APPEND VALUE #( object = 'INHBC' ) TO lt_nrob.
+    APPEND VALUE #( object = 'IRW_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NBAU' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NFAL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NGPA' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NLAK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NORG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NPAT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NPER' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ISH_NTXT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'JV_MASTER' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KALK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KAPAZITAET' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KARINTEST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KBED' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KOND' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KONH' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KONHH' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KONI' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KONV' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KREDITOR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'KURSTEXTE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_IVNUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_LENUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_LQNUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_RFNUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_SNKOM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_TANUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_TBNUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'LVS_UBNUM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MATBELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MATERIALNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MCLI' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MCLIN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MCLIS' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MC_SAUF' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MDBP' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MDTB' ) TO lt_nrob.
+    APPEND VALUE #( object = 'METHODE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MKIS_CAMP' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MKIS_TEXT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MLST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MPLA_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'MPOS_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'NACH' ) TO lt_nrob.
+    APPEND VALUE #( object = 'NA_OPT_ARC' ) TO lt_nrob.
+    APPEND VALUE #( object = 'NR_NKPRTN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'OBJK_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PARTNER' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PBED' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PD_SEQ_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PKHD' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PLAF' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PROJ' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PROJS' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PROP' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PROW' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PRPS' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PRPSS' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PSTX' ) TO lt_nrob.
+    APPEND VALUE #( object = 'PZPE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QCONTROLCH' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QEP_TEST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QLOSE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QMEL_NR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QMERK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QMERKMALE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QMERKRUECK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QMETHODEN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'QUOTIERUNG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'REINR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RESB' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RE_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RFK_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RF_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RKC_LFDID' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RKC_RECNR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RKC_WINID' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RKE_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RK_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_0' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_2' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_3' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_A' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_E' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_M' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_N' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_Q' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_R' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_S' ) TO lt_nrob.
+    APPEND VALUE #( object = 'ROUTING_T' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_COIFT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_PAPL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_PLAN_TX' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_PREL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_REINR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_REMIT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_T549D' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RP_TEST' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RV_BELEG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RV_SAMMG' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RV_SNKOM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RV_TRANSPO' ) TO lt_nrob.
+    APPEND VALUE #( object = 'RV_VEKP' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SAFK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SD_FAPLAN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SD_PICKING' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SERVICE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SERVICE3' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SINFOSSEL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_&FX' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_&ML' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_ADR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_ALI' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_ARC' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_BIN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_DLI' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_DOC' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_EXL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_EXT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_FAX' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_FOL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_GRA' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_PPT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_RAW' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_SCR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_URL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_USR' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_WFL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_WPF' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_WRI' ) TO lt_nrob.
+    APPEND VALUE #( object = 'SO_OBJ_XXL' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STAVER' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STUED' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STUEE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STUEK' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STUEM' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STUES' ) TO lt_nrob.
+    APPEND VALUE #( object = 'STUET' ) TO lt_nrob.
+    APPEND VALUE #( object = 'VEIAV' ) TO lt_nrob.
+    APPEND VALUE #( object = 'VERFAHREN' ) TO lt_nrob.
+    APPEND VALUE #( object = 'VKP_KABE' ) TO lt_nrob.
+    APPEND VALUE #( object = 'WSORT' ) TO lt_nrob.
+    APPEND VALUE #( object = 'W_AKTION' ) TO lt_nrob.
+    APPEND VALUE #( object = 'W_DOWNLOAD' ) TO lt_nrob.
+    APPEND VALUE #( object = 'XABBELEGNR' ) TO lt_nrob.
+    SORT lt_nrob.
+
+    READ TABLE lt_nrob WITH KEY object = iv_nr_object INTO DATA(wa) BINARY SEARCH.
+
+    IF sy-subrc = 0.
+      rv_basis = abap_true.
+    ENDIF.
+
+
+
+
+
+
+  ENDMETHOD.
+
+
+  METHOD check_local_object.
+
+    DATA lv_type(1)  TYPE c.
+
+    SELECT SINGLE * FROM tnro  INTO @DATA(ls_tnro) WHERE object = @iv_nr_object.
+    " object exists
+    IF sy-subrc = 0.
+      SELECT SINGLE * FROM tadir INTO @DATA(ls_tadir)
+                      WHERE pgmid    = 'R3TR'
+                        AND object   = 'NROB'
+                        AND obj_name = @iv_nr_object.
+      " TADIR entry exists
+      IF sy-subrc = 0.
+        " no local object -> no authority
+        CALL FUNCTION 'TRINT_GET_DEVCLASS_TYPE'
+          EXPORTING
+            wi_devclass  = ls_tadir-devclass
+          IMPORTING
+            we_devc_type = lv_type.
+        IF lv_type <> '$' AND lv_type <> 'T' AND ls_tadir-devclass <> space.
+          rv_basis = c_no_authority.
+        ENDIF.
+      ELSE.
+        " no TADIR entry
+        " check: predelivered basis object without TADIR entry
+        DATA(lv_basis) = check_for_predeliver( iv_nr_object = iv_nr_object ).
+        IF lv_basis = abap_true.
+          rv_basis = c_no_authority.
+          RETURN.
+        ENDIF.
+      ENDIF.
+
+    ELSE.
+      " object doesn't exist
+      rv_basis = c_not_exists.
+    ENDIF.
+
+
+  ENDMETHOD.
+
+
+  method CHECK_MIXED_PARALLEL.
+    DATA: ls_tnro      TYPE tnro,
+          lv_object    TYPE inri-object,
+          lv_subobject TYPE cl_numberrange_runtime=>nr_subobject,
+          lv_toyear    TYPE cl_numberrange_runtime=>nr_toyear,
+          lv_buffer(1) TYPE c VALUE 'P'.
+
+    lv_subobject = iv_subobject.
+    lv_toyear = iv_toyear.
+    SELECT SINGLE * FROM tnro INTO ls_tnro
+                   WHERE object = iv_object.
+
+*   Check whether subobject parameter is correct
+    IF ls_tnro-dtelsobj IS NOT INITIAL AND lv_subobject IS INITIAL.
+      RAISE EXCEPTION TYPE cx_number_ranges
+              MESSAGE ID 'NR'
+              TYPE   'E'
+              NUMBER '013'.
+    ELSEIF ls_tnro-dtelsobj IS INITIAL AND lv_subobject IS NOT INITIAL.
+      CLEAR lv_subobject.
+    ENDIF.
+
+*   Check whether toyear parameter is correct
+    IF ls_tnro-yearind IS NOT INITIAL AND lv_toyear IS INITIAL.
+      RAISE EXCEPTION TYPE cx_number_ranges
+              MESSAGE ID 'NR'
+              TYPE   'E'
+              NUMBER '890'.
+    ELSEIF ls_tnro-yearind IS INITIAL AND lv_toyear IS NOT INITIAL.
+      CLEAR lv_toyear.
+    ENDIF.
+
+*   check mixed requests exist
+    SELECT SINGLE object FROM  nrivshadow
+                         INTO  lv_object
+                        WHERE object    = iv_object
+                          AND subobject = lv_subobject
+                          AND nrrangenr = iv_nr_range_nr
+                          AND toyear    = lv_toyear
+                          AND buffer    = lv_buffer.
+
+    IF sy-subrc IS INITIAL.
+      rv_used_mixed = abap_true.
+    ELSE.
+      rv_used_mixed = abap_false.
+    ENDIF.
+
+  endmethod.
+
+
+  METHOD check_whitelist.
+
+    DATA: ls_used_object TYPE LINE OF if_ars_abap_object_check=>ty_gts_used_object,
+          lt_objects_not_to_be_used
+                         TYPE if_ars_abap_object_check=>ty_gts_object_not_to_be_used.
+
+    ls_used_object-object-type = iv_type.
+    ls_used_object-object-name = iv_object.
+
+*   perform object restriction check - check if object/api is released
+*   language version is also checked
+    TRY.
+      lt_objects_not_to_be_used =
+         cl_ars_generic_call_check=>get_instance( )->check(
+            iv_api_name     = iv_api_name
+            it_used_objects = VALUE #( ( object-type = ls_used_object-object-type
+                                         object-name = ls_used_object-object-name ) ) ).
+
+      IF lt_objects_not_to_be_used IS NOT INITIAL.
+        rv_no_whitelist = abap_true.
+        RETURN.
+      ENDIF.
+      CATCH cx_ars_abap_object_check.
+        rv_no_whitelist = abap_true.
+        RETURN.
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  method ERROR_HANDLING.
+
+    DATA: ls_intervals   TYPE inriv,
+          ls_error_iv    TYPE inriv,
+          lv_text_iv(72) TYPE c,
+          lv_text_er(72) TYPE c,
+          lv_prefix      TYPE nrcheckascii.
+
+    READ TABLE it_intervals INTO ls_intervals INDEX is_error-tabix.
+
+*   fill interval text
+    IF ls_intervals-subobject IS NOT INITIAL.
+      CONCATENATE 'Subobject'(001) ls_intervals-subobject
+                  INTO lv_text_iv SEPARATED BY space.
+    ENDIF.
+    IF ls_intervals-toyear IS NOT INITIAL.
+      CONCATENATE lv_text_iv 'To year'(003) ls_intervals-toyear
+                  INTO lv_text_iv SEPARATED BY space.
+      SHIFT lv_text_iv LEFT DELETING LEADING space.
+    ENDIF.
+
+     CASE is_error-msgnr.
+*       interval does not exist
+        WHEN '022' OR '641'.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     '022'
+                WITH       ls_intervals-nrrangenr
+                           lv_text_iv.
+
+*       invalid processing flag
+        WHEN '100'.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     is_error-msgnr.
+
+*       subobject does not exist
+        WHEN  '110'.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     is_error-msgnr
+                WITH       ls_intervals-subobject.
+
+*       210 delete: number level must be initial
+*       310 insert: interval exists already
+*       510 from number modifiable only when number range status is initial
+*       513 to number must be greater than the current number range status
+*       520 Enter a From number less than the To number
+*       530 number level must be initial
+*       531 number range object requires numerical interval limits
+*       540 current number status must be less than or equal to to number
+*       560 numbers must be numeric
+*       570 enter a to year greater than 0000
+*       580 specify a to year
+*       585 interval limit contains invalid character
+*       586 interval limit starts with a special character
+*       587 entered number level is less than the previous number level
+*       595 enter a From number greater than 0
+*       605 overlap year dependent: numbers were already assigned for this period
+
+        WHEN '210' OR '310' OR '510' OR '530' OR '531' OR '540' OR '560' OR
+             '570' OR '580' OR '585' OR '586' OR '587' OR '595' OR '605'.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     is_error-msgnr
+                WITH       ls_intervals-nrrangenr
+                           lv_text_iv.
+
+*       513 To number must be > than number level
+        WHEN '513'.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     '513'
+                WITH       ls_intervals-nrrangenr
+                           ls_intervals-tonumber
+                           ls_intervals-nrlevel.
+*       Enter a From number less than the To number & & & &
+        WHEN '520'.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     '520'
+                WITH       ls_intervals-fromnumber
+                           ls_intervals-tonumber.
+
+*       600 overlap
+        WHEN '600'.
+          READ TABLE it_error_iv INTO ls_error_iv INDEX 1.
+          SELECT SINGLE nrcheckascii FROM tnro INTO lv_prefix WHERE object = iv_object.
+*         object without prefix
+          IF lv_prefix IS INITIAL.
+            IF ls_error_iv-subobject IS NOT INITIAL.
+              CONCATENATE 'Subobject'(001) ls_error_iv-subobject
+                          INTO lv_text_er SEPARATED BY space.
+            ENDIF.
+            IF ls_error_iv-toyear IS NOT INITIAL.
+              CONCATENATE lv_text_er 'To year'(003) ls_error_iv-toyear
+                     INTO lv_text_er SEPARATED BY space.
+              SHIFT lv_text_er LEFT DELETING LEADING space.
+            ENDIF.
+            RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                  MESSAGE ID 'NR'
+                  TYPE       'E'
+                  NUMBER     '600'
+                  WITH       ls_intervals-nrrangenr
+                             lv_text_iv
+                             ls_error_iv-nrrangenr
+                             lv_text_er.
+*         object with prefix
+          ELSE.
+            RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                  MESSAGE ID 'NR'
+                  TYPE       'E'
+                  NUMBER     '601'
+                  WITH       ls_intervals-nrrangenr
+                             ls_intervals-subobject
+                             ls_error_iv-nrrangenr
+                             ls_error_iv-subobject.
+          ENDIF.
+
+        WHEN OTHERS.
+          RAISE EXCEPTION TYPE CX_NUMBER_RANGES
+                MESSAGE ID 'NR'
+                TYPE       'E'
+                NUMBER     is_error-msgnr.
+
+      ENDCASE.
+  endmethod.
+
+
+  METHOD get_blacklist.
+
+    DATA: lv_object   TYPE sobj_name,
+          lv_activity TYPE if_abap_language_version=>ty_activity.
+
+*   check authority
+    IF iv_object_type = 'NROB' OR iv_object_type = 'NRIV'.
+*     check autority
+      AUTHORITY-CHECK OBJECT 'S_DEVELOP'
+                          ID 'DEVCLASS' FIELD iv_devclass
+                          ID 'OBJTYPE'  FIELD 'NROB'
+                          ID 'OBJNAME'  FIELD iv_object
+                          ID 'P_GROUP'  DUMMY
+                          ID 'ACTVT'    FIELD iv_activity.
+
+      IF sy-subrc <> 0.
+*       check authority
+        CASE iv_object_type.
+*         for number range object
+          WHEN 'NROB'.
+*           no authority check in S_NUMBER needed for number range objects
+            IF iv_activity <> '03'.
+*             change, create or delete object
+              AUTHORITY-CHECK OBJECT 'S_NUMBER'
+                                  ID 'NROBJ' FIELD iv_object
+                                  ID 'ACTVT' FIELD '17'.
+*             object cannot be changed
+              IF sy-subrc <> 0.
+                rv_basis = c_no_authority.
+              ENDIF.
+            ENDIF.
+*         for intervals
+          WHEN 'NRIV'.
+*           create or delete --> only activity 02 for change in S_NUMBER
+            IF iv_activity = '01' OR iv_activity = '06'.
+              lv_activity = '02'.
+            ELSE.
+              lv_activity = iv_activity.
+            ENDIF.
+*           change, create or delete intervals
+            AUTHORITY-CHECK OBJECT 'S_NUMBER'
+                                ID 'NROBJ' FIELD iv_object
+                                ID 'ACTVT' FIELD lv_activity.
+*           interval cannot be changed
+            IF sy-subrc <> 0.
+              rv_basis = c_no_authority.
+            ENDIF.
+        ENDCASE.
+      ENDIF.
+    ENDIF.
+
+*   check: whitelisting
+    IF rv_basis IS INITIAL.
+      lv_object = iv_object.
+      IF iv_caller IS INITIAL.
+        DATA(lv_basis)  = cl_szn_number_range=>check_whitelist( iv_object    = lv_object
+                                                                iv_type      = 'NROB'
+                                                                iv_api_name  = iv_api_name ).
+*     caller is not initial
+      ELSE.
+        READ TABLE gt_checked_objects WITH KEY object  = lv_object
+                                               program = iv_caller
+                                     INTO DATA(lv_checked).
+        IF sy-subrc <> 0.
+          lv_basis = cl_szn_number_range=>check_whitelist( iv_object    = lv_object
+                                                           iv_type      = 'NROB'
+                                                           iv_api_name  = iv_api_name ).
+*         fill global check table to prevent unnecessary checks
+          lv_checked-object  = lv_object.
+          lv_checked-program = iv_caller.
+          lv_checked-basis   = lv_basis.
+          APPEND lv_checked TO gt_checked_objects.
+        ELSE.
+          lv_basis = lv_checked-basis.
+        ENDIF.
+      ENDIF.
+
+      IF lv_basis = abap_true.
+        rv_basis  = cl_szn_number_range=>check_local_object( iv_nr_object  = iv_object ).
+      ENDIF.
+
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  method GET_CLIENT_ROLE.
+    DATA: lo_client_type         TYPE REF TO cl_scmi_env_typ_val_client,
+          lv_sys_type            TYPE t000-cccategory,
+          lv_client_type         TYPE scmi_environment_value,
+          checkref               TYPE REF TO data,
+          lv_tabname             TYPE tabname VALUE 'FS4_C_CUST'.
+
+    CONSTANTS: cv_sys_prod       TYPE nriv_client_type VALUE 'P',
+               cv_sys_qas        TYPE nriv_client_type VALUE 'Q',
+               cv_sys_sap        TYPE nriv_client_type VALUE 'S',
+               cv_sys_starter    TYPE nriv_client_type VALUE 'R',
+               cv_client_starter TYPE scmi_client_type VALUE 'STARTER CLIENT'.
+
+    FIELD-SYMBOLS: <fv_act_id> TYPE ANY.
+*   get type of systems client
+    CALL FUNCTION 'TR_SYS_PARAMS'
+      IMPORTING
+        system_client_role = lv_sys_type
+      EXCEPTIONS
+        no_systemname      = 0
+        no_systemtype      = 0
+      OTHERS             = 0.
+    TEST-SEAM client_role_prod.
+    END-TEST-SEAM.
+    TEST-SEAM client_role_qas.
+    END-TEST-SEAM.
+    CASE lv_sys_type.
+      WHEN 'P'.
+        rv_client_type = cv_sys_prod.
+      WHEN 'S'.
+        rv_client_type = cv_sys_sap.
+      WHEN OTHERS.
+*     if system client role is not sap or production check whether client has a starter client role
+        lo_client_type = NEW #( ).
+
+        TRY.
+          lv_client_type = lo_client_type->if_scmi_env_type_values~determine_current_value( ). ##NO_HANDLER
+          CATCH cx_info_tables_except.
+            "Client Type could not be determined.
+        ENDTRY.
+        TEST-SEAM client_role_starter.
+        END-TEST-SEAM.
+*       by quality and test client we check table SCMI_CLIENT_INFO via the above API whether the type of the client is "STARTER CLIENT".
+        IF lv_client_type = cv_client_starter.
+          rv_client_type = cv_sys_starter.
+        ELSE.
+
+          TEST-SEAM INT.
+          END-TEST-SEAM.
+          TEST-SEAM SKIP.
+          TRY.
+            CREATE DATA checkref TYPE (lv_tabname).
+            ASSIGN checkref->* TO <fv_act_id>.
+
+              SELECT SINGLE @abap_true FROM (lv_tabname)
+                    WHERE id    = 'DEMODATAON'
+                      AND value = @abap_true
+                    INTO @<fv_act_id>.
+              CATCH cx_root.
+              rv_client_type = cv_sys_qas.
+              RETURN.
+          ENDTRY.
+          END-TEST-SEAM.
+
+          IF sy-subrc <> 0.
+            rv_client_type = cv_sys_qas.
+          ELSE.
+            rv_client_type = cv_sys_starter.
+          ENDIF.
+        ENDIF.
+    ENDCASE.
+  endmethod.
+
+
+  METHOD get_intervals_000_current.
+
+    DATA: ls_nriv     TYPE nriv,
+          lt_nriv     TYPE nriv_tt,
+          ls_nriv_000 TYPE nriv.
+
+    LOOP AT gt_intervals INTO ls_nriv WHERE client = it_client.
+      APPEND ls_nriv TO lt_nriv.
+    ENDLOOP.
+
+    CLEAR ls_nriv.
+
+    LOOP AT lt_nriv INTO ls_nriv.
+      READ TABLE gt_intervals INTO ls_nriv_000
+              WITH KEY client = '000'
+                       object    = ls_nriv-object
+                       subobject = ls_nriv-subobject
+                       nrrangenr = ls_nriv-nrrangenr
+                       toyear    = ls_nriv-toyear.
+      IF sy-subrc = 0 AND
+        ls_nriv-fromnumber = ls_nriv_000-fromnumber AND
+           ls_nriv-tonumber   = ls_nriv_000-tonumber   AND
+           ( ( ls_nriv-nrlevel = ls_nriv_000-nrlevel ) OR ( ls_nriv-nrlevel IS INITIAL ) )  AND
+           ls_nriv-externind  = ls_nriv_000-externind.
+        APPEND ls_nriv TO et_intervals.
+      ENDIF.
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+ METHOD get_iv_option.
+
+  DATA: lt_e071k       TYPE STANDARD TABLE OF e071k,
+        ls_e071k       TYPE e071k,
+        lv_tabkey      TYPE trobj_name,
+        ls_data        TYPE cl_szn_number_range=>ty_last_request,
+        ls_nriv_option TYPE nriv_option,
+        ls_param       LIKE LINE OF gt_parameter.
+
+  READ TABLE gt_parameter INTO ls_param WITH KEY nriv_key = is_nriv_key.
+  IF sy-subrc <> 0.
+*   read from nriv_option
+    SELECT SINGLE * FROM nriv_option
+             INTO ls_nriv_option
+             WHERE object    = is_nriv_key-object
+               AND subobject = is_nriv_key-subobject
+               AND nrrangenr = is_nriv_key-nrrangenr
+               AND toyear    = is_nriv_key-toyear.
+    IF sy-subrc = 0.
+      TRY.
+        CALL TRANSFORMATION id
+        SOURCE XML ls_nriv_option-attributes
+        RESULT     str_data = ls_data.
+      CATCH cx_root.              "#EC CATCH_ALL    "#EC NO_HANDLER
+      ENDTRY.
+      MOVE-CORRESPONDING ls_data TO ls_param.
+      ls_param-nriv_key = is_nriv_key.
+      CLEAR ls_param-no_data.
+      INSERT ls_param INTO TABLE gt_parameter.
+*   no entry in nriv_option
+    ELSE.
+*     check transport entries
+      SELECT * FROM e071k
+               INTO TABLE lt_e071k
+               WHERE pgmid   = 'R3TR'
+                 AND object  = 'TABU'
+                 AND objname = 'NRIV'. "#EC CI_NOFIRST
+      CONCATENATE sy-mandt is_nriv_key-object INTO lv_tabkey.
+      lv_tabkey+13 = is_nriv_key-subobject.
+      lv_tabkey+19 = is_nriv_key-nrrangenr.
+      lv_tabkey+21 = is_nriv_key-toyear.
+
+      READ TABLE lt_e071k INTO ls_e071k WITH KEY tabkey = lv_tabkey.
+*     transport entry exists
+      IF sy-subrc = 0.
+        es_parameter-last_request-user   = sy-uname.
+        es_parameter-last_request-date   = sy-datum.
+        es_parameter-last_request-trkorr = ls_e071k-trkorr.
+        CALL METHOD cl_szn_number_range=>write_iv_option
+             EXPORTING
+               is_nriv_key  = is_nriv_key
+               iv_parameter = es_parameter.
+        ls_param-last_request = es_parameter.
+        ls_param-nriv_key = is_nriv_key.
+        CLEAR ls_param-no_data.
+        INSERT ls_param INTO TABLE gt_parameter.
+*     transport entry does not exist: write entry into NRIV_OPTION
+      ELSE.
+        es_parameter-last_request-user   = sy-uname.
+        es_parameter-last_request-date   = sy-datum.
+        CALL METHOD cl_szn_number_range=>get_trcorr
+             IMPORTING
+               es_trkorr = es_parameter-last_request-trkorr.
+
+        CALL METHOD cl_szn_number_range=>write_iv_option
+             EXPORTING
+               is_nriv_key     = is_nriv_key
+               iv_parameter    = es_parameter.
+        ls_param-last_request = es_parameter.
+        ls_param-nriv_key = is_nriv_key.
+        ls_param-no_data = 'X'.
+        INSERT ls_param INTO TABLE gt_parameter.
+      ENDIF.
+    ENDIF.
+  ENDIF.
+
+  IF ls_param-no_data IS INITIAL.
+    MOVE-CORRESPONDING ls_param TO es_parameter.
+*   transport
+    CASE iv_parameter.
+      WHEN c_trkorr.
+        r_value = 'X'.
+      WHEN OTHERS.
+    ENDCASE.
+  ELSE.
+    CLEAR: es_parameter, r_value.
+  ENDIF.
+ENDMETHOD.
+
+
+METHOD get_trcorr.
+
+  es_trkorr = trkorr.
+
+ENDMETHOD.
+
+
+  METHOD naming_check.
+
+    CONSTANTS cv_prefix_char VALUE '/'.
+    CONSTANTS cv_sap LIKE sy-sysid VALUE 'SAP'.
+    CONSTANTS cv_local TYPE tadir-devclass VALUE '$TMP'.
+    CONSTANTS cv_pgmid TYPE  tadir-pgmid VALUE 'R3TR'.
+    CONSTANTS cv_object TYPE  tadir-object VALUE 'NROB'.
+    CONSTANTS cv_temp TYPE char1 VALUE '$'.
+    CONSTANTS cv_test TYPE char1 VALUE 'T'.
+
+    DATA lv_system_type LIKE sy-sysid.
+    DATA lv_namespace TYPE namespace.
+    DATA lv_offset TYPE i.
+    DATA lv_valid_name TYPE abap_bool.
+    DATA lv_devclass TYPE tadir-devclass.
+    DATA lv_obj_name TYPE  tadir-obj_name.
+    DATA lv_type     TYPE c.
+    DATA lv_devcl    TYPE devclass.
+
+    IF iv_nr_object(1) EQ cv_prefix_char.
+*   limiting second prefix there ?
+      IF NOT iv_nr_object+1 CA cv_prefix_char.
+        RETURN. " NAMESPACE_VIOLATION.
+      ENDIF.
+      lv_offset = sy-fdpos + 2.
+      lv_namespace = iv_nr_object(lv_offset).
+
+      CALL FUNCTION 'TR_CHECK_NAMESPACE'
+        EXPORTING
+          iv_namespace        = lv_namespace
+          iv_producer_only    = ' '
+        EXCEPTIONS
+          namespace_not_valid = 1
+          OTHERS              = 2.
+      IF sy-subrc <> 0.
+        RETURN.
+        " wrong namespace
+      ELSE.
+        lv_valid_name = abap_true.
+      ENDIF.
+
+    ELSE.
+
+      CALL FUNCTION 'TR_SYS_PARAMS'
+        IMPORTING
+          systemtype = lv_system_type
+        EXCEPTIONS
+          OTHERS     = 0.
+
+      lv_devcl = iv_devclass.
+      CALL FUNCTION 'TRINT_GET_DEVCLASS_TYPE'
+        EXPORTING
+          wi_devclass  = lv_devcl
+        IMPORTING
+          we_devc_type = lv_type.
+
+
+      CASE lv_system_type.
+        WHEN cv_sap.
+          IF ( iv_nr_object(1) <> 'Z' ) AND ( iv_nr_object(1) <> 'Y' ).
+            lv_valid_name = abap_true.
+          ELSEIF iv_adt_ui_check = abap_true AND ( iv_devclass = cv_local OR lv_type = cv_temp OR lv_type = cv_test ) AND ( iv_nr_object(1) EQ 'Z' ) OR ( iv_nr_object(1) EQ 'Y' ).
+*           if number range object is created over ADT UI in a system with type SAP also Z* and Y* names are valid values if development class is $TMP
+            lv_valid_name = abap_true.
+          ENDIF.
+        WHEN OTHERS.
+          IF ( iv_nr_object(1) EQ 'Z' ) OR ( iv_nr_object(1) EQ 'Y' ).
+            lv_valid_name = abap_true.
+          ENDIF.
+      ENDCASE.
+
+    ENDIF.
+
+    IF lv_valid_name = abap_true.
+
+      IF iv_devclass IS INITIAL.
+        lv_devclass = cv_local.
+      ELSE.
+        lv_devclass = iv_devclass.
+      ENDIF.
+
+      lv_obj_name = iv_nr_object.
+
+      CALL FUNCTION 'TRINT_CHECK_NAMESPACE_OBJ'
+        EXPORTING
+*         IV_MODE             = 'S'
+          iv_pgmid            = cv_pgmid
+          iv_object           = cv_object
+          iv_obj_name         = lv_obj_name
+          iv_devclass         = lv_devclass
+        EXCEPTIONS
+          object_inconsistent = 1
+          genflag_required    = 2
+          missing_input       = 3
+          system_error        = 4
+          OTHERS              = 5.
+      IF sy-subrc = 0.
+
+        rv_valid_name = abap_true.
+
+      ENDIF.
+
+    ENDIF.
+
+
+
+  ENDMETHOD.
+
+
+  METHOD set_intervals_000_current.
+
+    gt_intervals = it_intervals.
+
+  ENDMETHOD.
+
+
+METHOD set_trcorr.
+
+  trkorr = is_trkorr.
+
+ENDMETHOD.
+
+
+  method SPECIAL_HANDLING_AIM.
+
+    IF gv_spec_aim-_valid = abap_true.
+      rv_special_handling = gv_spec_aim-special_handling_aim.
+      RETURN.
+    ENDIF.
+
+    " get info about number range special AIM handling from table nroptions
+    SELECT SINGLE @abap_true FROM nroptions WHERE option_name  = @c_aim
+                                              AND option_value = @abap_true
+                                             INTO @gv_spec_aim-special_handling_aim.
+    IF sy-subrc <> 0.
+      gv_spec_aim-special_handling_aim = abap_false.
+    ENDIF.
+
+    gv_spec_aim-_valid = abap_true.
+    rv_special_handling = gv_spec_aim-special_handling_aim.
+  endmethod.
+
+
+  method SPECIAL_HANDLING_GUI.
+
+*    DATA: lv_wa TYPE cos_shared_mem.
+
+    IF gv_spec_gui-_valid = abap_true.
+      rv_special_handling = gv_spec_gui-special_handling_gui.
+      RETURN.
+    ENDIF.
+
+*    " try shared memory
+*    IMPORT
+*        nr_special_handling_gui = gv_spec_gui-special_handling_gui
+*      FROM SHARED MEMORY cos_shared_mem(aa) TO lv_wa ID cv_mem_id.
+*    IF sy-subrc = 0.
+*      gv_spec_gui-_valid = abap_true.
+*      rv_special_handling = gv_spec_gui-special_handling_gui.
+*      RETURN.
+*    ENDIF.
+
+    " get info about number range special GUI handling from table nroptions
+    SELECT SINGLE @abap_true FROM nroptions WHERE option_name  = @c_gui
+                                              AND option_value = @abap_true
+                                             INTO @gv_spec_gui-special_handling_gui.
+    IF sy-subrc <> 0.
+      gv_spec_gui-special_handling_gui = abap_false.
+    ENDIF.
+
+*    " store to shared memory
+*    lv_wa-userid = sy-uname.
+*    GET TIME STAMP FIELD lv_wa-timestamp.
+*    EXPORT
+*        nr_special_handling_gui = gv_spec_gui-special_handling_gui
+*      TO SHARED MEMORY cos_shared_mem(aa) FROM lv_wa ID cv_mem_id.
+
+    gv_spec_gui-_valid = abap_true.
+    rv_special_handling = gv_spec_gui-special_handling_gui.
+
+  endmethod.
+
+
+  method SPECIAL_HANDLING_SERVER.
+
+    IF gv_spec_server-_valid = abap_true.
+      rv_special_handling = gv_spec_server-special_handling_server.
+      RETURN.
+    ENDIF.
+
+    " get info about number range special server handling from table nroptions
+    SELECT SINGLE @abap_true FROM nroptions WHERE option_name  = @c_server
+                                              AND option_value = @abap_true
+                                             INTO @gv_spec_server-special_handling_server.
+    IF sy-subrc <> 0.
+      gv_spec_server-special_handling_server = abap_false.
+    ENDIF.
+
+    gv_spec_server-_valid = abap_true.
+    rv_special_handling = gv_spec_server-special_handling_server.
+
+  endmethod.
+
+
+  METHOD write_change_documents.
+
+  DATA lr_err TYPE REF TO cx_chdo_write_error.
+
+    TRY.
+        CALL METHOD cl_nrinterval_chdo=>write
+          EXPORTING
+            objectid                = objectid
+            tcode                   = tcode
+            utime                   = sy-uzeit
+            udate                   = sy-datum
+            username                = sy-uname
+
+*           table with the NEW content of: INRG1
+            xinrg1                  = xinrg1
+*           table with the OLD content of: INRG1
+            yinrg1                  = yinrg1
+*           change indicator for table: INRG1
+            upd_inrg1               = upd_inrg1
+
+*           table with the NEW content of: INRIV
+            xinriv                  = xinriv
+*           table with the OLD content of: INRIV
+            yinriv                  = yinriv
+*           change indicator for table: INRIV
+            upd_inriv               = upd_inriv
+
+*           table with the NEW content of: TNRGT
+            xtnrgt                  = xtnrgt
+*           table with the OLD content of: TNRGT
+            ytnrgt                  = ytnrgt
+*           change indicator for table: TNRGT
+            upd_tnrgt               = upd_tnrgt
+
+*         Change Number of Document
+          IMPORTING
+            changenumber            = changenumber.
+
+      CATCH cx_chdo_write_error INTO lr_err.
+
+        RAISE EXCEPTION TYPE cx_number_ranges
+              MESSAGE ID     lr_err->if_t100_message~t100key-msgid
+                      TYPE   'E'
+                      NUMBER lr_err->if_t100_message~t100key-msgno
+                      WITH   lr_err->if_t100_dyn_msg~msgv1
+                             lr_err->if_t100_dyn_msg~msgv2
+                             lr_err->if_t100_dyn_msg~msgv3
+                             lr_err->if_t100_dyn_msg~msgv4.
+
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+METHOD write_iv_option.
+
+  DATA: ls_data        TYPE cl_szn_number_range=>ty_iv_opt,
+        ls_nriv_option TYPE nriv_option.
+
+  MOVE-CORRESPONDING is_nriv_key TO ls_nriv_option.
+
+  MOVE-CORRESPONDING iv_parameter TO ls_data.
+
+  TRY.
+    CALL TRANSFORMATION id
+         OPTIONS
+           initial_components = `suppress`
+         SOURCE      str_data = ls_data
+         RESULT XML  ls_nriv_option-attributes.
+    CATCH cx_root.
+      ls_nriv_option-attributes = 'Fehler bei der XML-Transformation'(002).
+  ENDTRY.
+
+  INSERT nriv_option FROM ls_nriv_option.
+
+ENDMETHOD.
+
+
+  METHOD write_transport_entry.
+
+    TYPES: BEGIN OF ts_nrivskey,
+             client    TYPE sy-mandt,
+             object    TYPE nrobj,
+             subobject TYPE nrsobj,
+             nrrangenr TYPE nrnr,
+             toyear    TYPE nryear,
+           END OF ts_nrivskey,
+           tt_nrivskey TYPE STANDARD TABLE OF ts_nrivskey.
+
+*   local data for transport of objects
+    DATA: lt_e071k           TYPE tredt_keys,
+          ls_interval        TYPE inriv,
+          lv_type(1)         TYPE c,
+          lv_corrnr          TYPE trkorr,
+          lv_devclass        TYPE devclass,
+          lv_check_result    TYPE cts_result,
+          lt_requests        TYPE cts_request,
+          lt_messages        TYPE cts_messages,
+          lt_objects         TYPE tredt_objects,
+          ls_recording_entry TYPE cts_recording_entry,
+          lt_recording_entry TYPE cts_recording_entries.
+
+*   local data for transport of intervals
+    DATA: lt_recording_entries TYPE if_bcfg_transport_recorder=>ty_t_recording_entries_wt_obj,
+          ls_nrivskey          TYPE ts_nrivskey,
+          lt_nrivskey          TYPE tt_nrivskey,
+          lt_variables         TYPE cts_variables.
+
+    CASE iv_object_type.
+*     number range object
+      WHEN 'NROB'.
+        lv_corrnr = iv_corrnr.
+*       get package type
+        IF iv_devclass IS INITIAL.
+          lv_devclass = '$TMP'.
+        ELSE.
+          lv_devclass = iv_devclass.
+        ENDIF.
+        CALL FUNCTION 'TRINT_GET_DEVCLASS_TYPE'
+          EXPORTING
+            wi_devclass  = lv_devclass
+          IMPORTING
+            we_devc_type = lv_type.
+*       local object -> no transport
+        IF lv_type = '$' OR lv_type = 'T'.
+          CLEAR lv_corrnr.
+        ENDIF.
+
+*       transport request
+        IF lv_corrnr IS NOT INITIAL.
+          CLEAR: lt_objects, ls_recording_entry, lt_recording_entry.
+          ls_recording_entry-object_entry-object_key-pgmid    = 'R3TR'.
+          ls_recording_entry-object_entry-object_key-object   = 'NROB'.
+          ls_recording_entry-object_entry-object_key-obj_name = iv_object.
+          ls_recording_entry-devclass = lv_devclass.
+          APPEND ls_recording_entry TO lt_recording_entry.
+
+*         write object in transport entry
+          CALL FUNCTION 'CTS_WBO_API_INSERT_OBJECTS'
+            EXPORTING
+              recording_entries    = lt_recording_entry
+              trkorr               = lv_corrnr
+              no_explicit_dbcommit = 'X'
+            IMPORTING
+              result               = lv_check_result
+              messages             = lt_messages
+              request              = lt_requests
+            CHANGING
+              ct_ko200             = lt_objects
+              ct_e071k             = lt_e071k.
+
+*         error occured
+          IF lv_check_result <> 'S'.
+            rv_returncode = '4'.
+            rt_messages = lt_messages.
+          ENDIF.
+
+        ENDIF.
+*     intervals
+      WHEN 'NRIV'.
+        IF iv_corrnr IS INITIAL.
+*         Get transport service
+          DATA(lo_maintenance_object) = cl_simg_activity_api=>get_instance( 'SNUM_FIORI' )->get_maintenance_obj_instance( ).
+          DATA(lo_transport_service) =
+          lo_maintenance_object->get_transport_service_instance(
+            iv_objectname = 'SNUMS'
+            iv_objecttype = cl_bcfg_reuse_api_factory=>mc_object_type-individual_transaction ).
+
+          IF lo_transport_service->is_transport_allowed( ) = abap_true.
+
+            DATA(lo_transport_recorder) = lo_transport_service->get_transport_recorder( ).
+
+            IF lo_transport_recorder IS NOT INITIAL.
+*             fill recording entries with intervals
+              LOOP AT iv_interval INTO ls_interval.
+                MOVE-CORRESPONDING ls_interval TO ls_nrivskey.
+                ls_nrivskey-object = iv_object.
+                ls_nrivskey-client = sy-mandt.
+                APPEND ls_nrivskey TO lt_nrivskey.
+              ENDLOOP.
+*             prepare transport API input
+              lt_recording_entries[] =  VALUE #( ( tablename = 'NRIVS' table_data = REF #( lt_nrivskey[] ) ) ).
+              TRY.
+*               Record content to a transport
+                  lo_transport_recorder->add_tdat_content(
+                                         EXPORTING
+                                         it_entries_to_be_recorded = lt_recording_entries[]
+                                         IMPORTING
+                                         et_messages = lt_messages ).
+
+*               error in transport method
+                CATCH cx_bcfg_transport_recorder INTO DATA(lr_err).
+                  rv_returncode = '4'.
+*                APPEND VALUE #( severity = 'E'
+*                                sprsl    = sy-langu
+*                                arbgb    = lr_err->if_t100_message~t100key-msgid
+*                                msgnr    = lr_err->if_t100_message~t100key-msgno  )
+*                             TO rt_messages.
+                  APPEND VALUE #( severity = 'E'
+                                  sprsl    = sy-langu
+                                  arbgb    = 'NR'
+                                  msgnr    = '462' )
+                                  TO rt_messages.
+                  LOOP AT lt_messages INTO DATA(ls_result).
+                    APPEND VALUE #( severity = ls_result-severity
+                                    sprsl    = sy-langu
+                                    arbgb    = ls_result-arbgb
+                                    msgnr    = ls_result-msgnr )
+                                  TO rt_messages.
+                  ENDLOOP.
+
+              ENDTRY.
+
+            ENDIF.
+
+          ENDIF.
+        ELSE.
+*         log interevals in the provided transport request
+          DATA(lo_maintenance_object_tr) = cl_simg_activity_api=>get_instance( 'SNUM_FIORI' )->get_maintenance_obj_instance( ).
+          DATA(lo_transport_service_tr) =
+          lo_maintenance_object_tr->get_transport_service_instance(
+            iv_objectname = 'SNUMS'
+            iv_objecttype = cl_bcfg_reuse_api_factory=>mc_object_type-individual_transaction ).
+
+          IF lo_transport_service_tr->is_transport_allowed( ) = abap_true.
+
+            DATA(lo_transport_request) = lo_transport_service_tr->get_transport_request( ).
+
+            TRY.
+*           set transport request
+              lo_transport_request->set(
+                EXPORTING
+                  iv_transport_request = iv_corrnr
+              ).
+              CATCH cx_bcfg_transport_request INTO DATA(lr_err_tr).
+                rv_returncode = '4'.
+                APPEND lr_err_tr->if_t100_dyn_msg~msgv1 TO lt_variables.
+                APPEND lr_err_tr->if_t100_dyn_msg~msgv2 TO lt_variables.
+                APPEND lr_err_tr->if_t100_dyn_msg~msgv3 TO lt_variables.
+                APPEND lr_err_tr->if_t100_dyn_msg~msgv4 TO lt_variables.
+                APPEND VALUE #( severity  = 'E'
+                                sprsl     = sy-langu
+                                arbgb     = lr_err_tr->if_t100_message~t100key-msgid
+                                msgnr     = lr_err_tr->if_t100_message~t100key-msgno
+                                variables = lt_variables )
+                             TO rt_messages.
+                RETURN.
+            ENDTRY.
+
+            DATA(lo_transport) = lo_transport_service_tr->get_transport_recorder( ).
+
+            IF lo_transport IS NOT INITIAL.
+*             fill recording entries with intervals
+              LOOP AT iv_interval INTO ls_interval.
+                MOVE-CORRESPONDING ls_interval TO ls_nrivskey.
+                ls_nrivskey-object = iv_object.
+                ls_nrivskey-client = sy-mandt.
+                APPEND ls_nrivskey TO lt_nrivskey.
+              ENDLOOP.
+*             prepare transport API input
+              lt_recording_entries[] =  VALUE #( ( tablename = 'NRIVS' table_data = REF #( lt_nrivskey[] ) ) ).
+              TRY.
+*               Record content to a transport
+                  lo_transport->add_tdat_content(
+                                  EXPORTING
+                                  it_entries_to_be_recorded = lt_recording_entries[]
+                                  IMPORTING
+                                  et_messages = lt_messages ).
+
+*               error in transport method
+                CATCH cx_bcfg_transport_recorder INTO DATA(lr_err_rec).
+                  rv_returncode = '4'.
+*                APPEND VALUE #( severity = 'E'
+*                                sprsl    = sy-langu
+*                                arbgb    = lr_err->if_t100_message~t100key-msgid
+*                                msgnr    = lr_err->if_t100_message~t100key-msgno  )
+*                             TO rt_messages.
+                  APPEND VALUE #( severity = 'E'
+                                  sprsl    = sy-langu
+                                  arbgb    = 'NR'
+                                  msgnr    = '462' )
+                                  TO rt_messages.
+                  LOOP AT lt_messages INTO DATA(ls_result_tr).
+                    APPEND VALUE #( severity = ls_result_tr-severity
+                                    sprsl    = sy-langu
+                                    arbgb    = ls_result_tr-arbgb
+                                    msgnr    = ls_result_tr-msgnr )
+                                  TO rt_messages.
+                  ENDLOOP.
+              ENDTRY.
+            ENDIF.
+          ENDIF.
+        ENDIF.
+
+    ENDCASE.
+
+  ENDMETHOD.
+ENDCLASS.

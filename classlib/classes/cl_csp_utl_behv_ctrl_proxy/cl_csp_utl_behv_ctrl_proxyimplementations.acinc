@@ -1,0 +1,295 @@
+TYPES ty_root_entity_name            TYPE ct_csp_root_entity_name=>element.
+TYPES tt_root_entity_name            TYPE ct_csp_root_entity_name=>sorted_table.
+TYPES tt_behv_job_request_activities TYPE ct_csp_behv_job_request_actvt=>standard_table.
+TYPES tt_behavior_change             TYPE ct_csp_behavior_change=>standard_table.
+
+
+" *********************************************************************
+" ** lif_abap_behv_mjob
+" *********************************************************************
+INTERFACE lif_abap_behv_mjob.
+
+  METHODS create IMPORTING io_log               TYPE REF TO if_abap_behv_log
+                           it_behavior_change   TYPE tt_behavior_change
+                           iv_in_local_mode     TYPE abap_bool DEFAULT abap_false
+                           iv_draft_activate    TYPE abap_bool DEFAULT abap_false
+                 RETURNING VALUE(ro_modify_job) TYPE REF TO cl_abap_behv_job.
+
+ENDINTERFACE.
+
+
+
+" *********************************************************************
+" ** lif_abap_behv_njob
+" *********************************************************************
+INTERFACE lif_abap_behv_njob.
+
+  METHODS create IMPORTING io_log                  TYPE REF TO if_abap_behv_log
+                           it_behavior_change      TYPE tt_behavior_change
+                 RETURNING VALUE(ro_numbering_job) TYPE REF TO cl_abap_behv_njob.
+
+ENDINTERFACE.
+
+
+
+" *********************************************************************
+" ** lif_abap_behv_rjob
+" *********************************************************************
+INTERFACE lif_abap_behv_rjob.
+
+  METHODS create IMPORTING io_log                  TYPE REF TO if_abap_behv_log
+                           it_retrieval_request    TYPE tt_behv_job_request_activities
+                           iv_in_local_mode        TYPE abap_bool DEFAULT abap_false
+                 RETURNING VALUE(ro_retrieval_job) TYPE REF TO cl_abap_behv_rjob.
+
+ENDINTERFACE.
+
+
+
+" *********************************************************************
+" ** lif_abap_behv_job
+" *********************************************************************
+INTERFACE lif_abap_behv_job.
+
+  METHODS create IMPORTING io_log                 TYPE REF TO if_abap_behv_log
+                           it_activity_request    TYPE tt_behv_job_request_activities
+                 RETURNING VALUE(ro_activity_job) TYPE REF TO cl_abap_behv_job.
+
+ENDINTERFACE.
+
+
+
+" *********************************************************************
+" ** lcl_abap_behv_mjob
+" *********************************************************************
+CLASS lcl_abap_behv_mjob DEFINITION CREATE PRIVATE
+FINAL FRIENDS lif_abap_behv_mjob.
+
+  PUBLIC SECTION.
+    INTERFACES lif_abap_behv_mjob.
+    CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lif_abap_behv_mjob.
+    CLASS-METHODS class_constructor.
+
+  PRIVATE SECTION.
+    CLASS-DATA go_instance TYPE REF TO lif_abap_behv_mjob.
+
+ENDCLASS.
+
+
+
+CLASS lcl_abap_behv_mjob IMPLEMENTATION.
+
+  METHOD class_constructor.
+    go_instance = NEW lcl_abap_behv_mjob(  ).
+  ENDMETHOD.
+
+
+  METHOD get_instance.
+    ro_instance = go_instance.
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_mjob~create.
+    ro_modify_job = cl_abap_behv_job=>create( log            = io_log
+                                              in_local_mode  = iv_in_local_mode
+                                              draft_activate = iv_draft_activate ).
+    ro_modify_job->add_changes_tab_modify( it_behavior_change ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+
+" *********************************************************************
+" ** lcl_abap_behv_njob
+" *********************************************************************
+CLASS lcl_abap_behv_njob DEFINITION CREATE PRIVATE
+FINAL FRIENDS lif_abap_behv_njob.
+
+  PUBLIC SECTION.
+    INTERFACES lif_abap_behv_njob.
+    CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lif_abap_behv_njob.
+    CLASS-METHODS class_constructor.
+
+  PRIVATE SECTION.
+    CLASS-DATA go_instance TYPE REF TO lif_abap_behv_njob.
+
+ENDCLASS.
+
+
+
+CLASS lcl_abap_behv_njob IMPLEMENTATION.
+
+  METHOD class_constructor.
+    go_instance = NEW lcl_abap_behv_njob(  ).
+  ENDMETHOD.
+
+
+  METHOD get_instance.
+    ro_instance = go_instance.
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_njob~create.
+    ro_numbering_job = cl_abap_behv_njob=>create( log = io_log ).
+    ro_numbering_job->add_changes_tab( it_behavior_change ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+
+" *********************************************************************
+" ** lcl_abap_behv_rjob
+" *********************************************************************
+CLASS lcl_abap_behv_rjob DEFINITION CREATE PRIVATE
+FINAL FRIENDS lif_abap_behv_rjob.
+
+  PUBLIC SECTION.
+    INTERFACES lif_abap_behv_rjob.
+    CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lif_abap_behv_rjob.
+    CLASS-METHODS class_constructor.
+
+  PRIVATE SECTION.
+    CLASS-DATA go_instance TYPE REF TO lif_abap_behv_rjob.
+
+ENDCLASS.
+
+
+
+CLASS lcl_abap_behv_rjob IMPLEMENTATION.
+
+  METHOD class_constructor.
+    go_instance = NEW lcl_abap_behv_rjob(  ).
+  ENDMETHOD.
+
+
+  METHOD get_instance.
+    ro_instance = go_instance.
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_rjob~create.
+    ro_retrieval_job = cl_abap_behv_rjob=>create( log           = io_log
+                                                  in_local_mode = iv_in_local_mode ).
+
+    ro_retrieval_job->add_retrievals_tab( it_retrieval_request ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+
+" *********************************************************************
+" ** lcl_abap_behv_job
+" *********************************************************************
+CLASS lcl_abap_behv_job DEFINITION CREATE PRIVATE
+FINAL FRIENDS lif_abap_behv_job.
+
+  PUBLIC SECTION.
+    INTERFACES lif_abap_behv_job.
+    CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lif_abap_behv_job.
+    CLASS-METHODS class_constructor.
+
+  PRIVATE SECTION.
+    CLASS-DATA go_instance TYPE REF TO lif_abap_behv_job.
+
+ENDCLASS.
+
+
+
+CLASS lcl_abap_behv_job IMPLEMENTATION.
+
+  METHOD class_constructor.
+    go_instance = NEW lcl_abap_behv_job(  ).
+  ENDMETHOD.
+
+
+  METHOD get_instance.
+    ro_instance = go_instance.
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_job~create.
+    ro_activity_job = cl_abap_behv_job=>create( log = io_log ).
+    ro_activity_job->add_changes_tab( it_activity_request ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+
+" *********************************************************************
+" ** lif_abap_behv_ctrl
+" *********************************************************************
+INTERFACE lif_abap_behv_ctrl.
+
+  METHODS call_readers IMPORTING it_root_entity_name TYPE tt_root_entity_name
+                                 io_job              TYPE REF TO cl_abap_behv_rjob.
+
+  METHODS call_handlers IMPORTING io_job TYPE REF TO cl_abap_behv_job_base.
+
+  METHODS execute_activate IMPORTING io_job TYPE REF TO cl_abap_behv_job_base.
+
+ENDINTERFACE.
+
+
+
+" *********************************************************************
+" ** lcl_abap_behv_ctrl
+" *********************************************************************
+CLASS lcl_abap_behv_ctrl DEFINITION CREATE PRIVATE
+FINAL FRIENDS lif_abap_behv_ctrl.
+
+
+  PUBLIC SECTION.
+    INTERFACES lif_abap_behv_ctrl.
+    CLASS-METHODS class_constructor.
+    CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lif_abap_behv_ctrl.
+
+  PRIVATE SECTION.
+    CLASS-DATA go_instance TYPE REF TO lif_abap_behv_ctrl.
+
+ENDCLASS.
+
+
+
+CLASS lcl_abap_behv_ctrl IMPLEMENTATION.
+
+  METHOD class_constructor.
+    go_instance = NEW lcl_abap_behv_ctrl(  ).
+  ENDMETHOD.
+
+
+  METHOD get_instance.
+    ro_instance = go_instance.
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_ctrl~call_readers.
+    cl_abap_behv_ctrl=>call_readers( job               = io_job
+                                     all_root_entities = it_root_entity_name ).
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_ctrl~call_handlers.
+    cl_abap_behv_ctrl=>get_handlers( EXPORTING job      = io_job
+                                     IMPORTING handlers = DATA(lt_handler) ).
+
+    LOOP AT lt_handler ASSIGNING FIELD-SYMBOL(<ls_handler>).
+
+      cl_abap_behv_ctrl=>call_handler( handler = <ls_handler>-handler
+                                       params  = REF #( <ls_handler>-params )
+                                       root    = <ls_handler>-root
+                                       job     = io_job ).
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD lif_abap_behv_ctrl~execute_activate.
+    cl_abap_behv_ctrl=>_execute_activate( job = io_job ).
+  ENDMETHOD.
+
+ENDCLASS.

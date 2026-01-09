@@ -1,0 +1,850 @@
+TYPES ty_root_entity_name      TYPE ct_csp_root_entity_name=>element.
+TYPES ty_entity_name           TYPE ct_csp_entity_name=>element.
+TYPES ty_instance_kind         TYPE ct_csp_instance_kind=>element.
+TYPES ty_numbering_cid_mapping TYPE ct_csp_early_numb_cid_mapping=>structure.
+TYPES ty_create_cid_mapping    TYPE ct_csp_cid_mapping=>structure.
+TYPES ty_cba_cid_mapping       TYPE ct_csp_cid_mapping=>standard_table.
+TYPES ty_create_set            TYPE ct_csp_create_set=>structure.
+TYPES ty_element_name          TYPE ct_csp_flat_element_name=>element.
+TYPES tt_element_name_sorted   TYPE ct_csp_flat_element_name=>sorted_table.
+TYPES ty_behv_flag             TYPE ct_csp_behavior_flag=>element.
+TYPES ty_map_kind              TYPE ct_csp_abap_corrspndg_map_kind=>element.
+TYPES ty_response_kind         TYPE ct_csp_behavior_log_kind=>element.
+TYPES ty_relation_kind         TYPE ct_csp_relation_kind=>element.
+
+CONSTANTS: BEGIN OF c_element_name,
+             pct_cid      TYPE ty_element_name VALUE ct_csp_flat_element_name=>value-pct_cid,
+             pct_key      TYPE ty_element_name VALUE ct_csp_flat_element_name=>value-pct_key,
+             pct_control  TYPE ty_element_name VALUE ct_csp_flat_element_name=>value-pct_control,
+             pct_target   TYPE ty_element_name VALUE ct_csp_flat_element_name=>value-pct_target,
+             pct_is_draft TYPE ty_element_name VALUE ct_csp_flat_element_name=>value-pct_is_draft,
+           END OF c_element_name.
+
+CONSTANTS: BEGIN OF c_instance_kind,
+             draft TYPE ty_instance_kind VALUE ct_csp_instance_kind=>value-draft,
+           END OF c_instance_kind.
+
+CONSTANTS: BEGIN OF c_is_draft,
+             on  TYPE ty_behv_flag VALUE ct_csp_behavior_flag=>value-on,
+             off TYPE ty_behv_flag VALUE ct_csp_behavior_flag=>value-off,
+           END OF c_is_draft.
+
+CONSTANTS: BEGIN OF c_map_kind,
+             mapping_component  TYPE ty_map_kind VALUE ct_csp_abap_corrspndg_map_kind=>value-mapping_component,
+             mapping_except_all TYPE ty_map_kind VALUE ct_csp_abap_corrspndg_map_kind=>value-mapping_except_all,
+           END OF c_map_kind.
+
+CONSTANTS: BEGIN OF c_response_kind,
+             mapped   TYPE ty_response_kind VALUE ct_csp_behavior_log_kind=>value-mapped,
+             failed   TYPE ty_response_kind VALUE ct_csp_behavior_log_kind=>value-failed,
+             reported TYPE ty_response_kind VALUE ct_csp_behavior_log_kind=>value-reported,
+           END OF c_response_kind.
+
+TYPES ty_feature_toggle_id TYPE ct_csp_feature_toggle_id=>element.
+CONSTANTS: BEGIN OF c_feature_toggle_id,
+             initial_pky_in_failed_create TYPE ty_feature_toggle_id VALUE ct_csp_feature_toggle_id=>value-initial_pky_in_failed_create,
+           END OF c_feature_toggle_id.
+
+TYPES ty_trait_switch_state TYPE ct_csp_trait_switch_state=>element.
+CONSTANTS: BEGIN OF c_switch_state,
+             inactive TYPE ty_trait_switch_state VALUE ct_csp_trait_switch_state=>value-inactive,
+             active   TYPE ty_trait_switch_state VALUE ct_csp_trait_switch_state=>value-active,
+           END OF c_switch_state.
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LIF_RESPONSE_HANDLER
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+INTERFACE lif_response_handler.
+
+  METHODS evaluate_direct_create IMPORTING iv_root_entity_name      TYPE ty_root_entity_name
+                                           iv_in_activate_action    TYPE abap_bool
+                                           iv_instance_kind         TYPE ty_instance_kind
+                                           is_create_cid_mapping    TYPE ty_create_cid_mapping
+                                 CHANGING  ct_create_set_instance   TYPE STANDARD TABLE
+                                           ct_failed_from_handler   TYPE STANDARD TABLE
+                                           ct_reported_from_handler TYPE STANDARD TABLE
+                                           ct_mapped_from_handler   TYPE STANDARD TABLE
+                                           ct_failed                TYPE STANDARD TABLE
+                                           ct_reported              TYPE STANDARD TABLE.
+
+  METHODS evaluate_create_by_association IMPORTING iv_target_entity_name    TYPE ty_entity_name
+                                                   iv_in_activate_action    TYPE abap_bool
+                                                   io_association_md        TYPE REF TO if_csp_md_association
+                                                   iv_instance_kind         TYPE ty_instance_kind
+                                                   it_cba_cid_mapping       TYPE ty_cba_cid_mapping
+                                         CHANGING  ct_create_set_instance   TYPE STANDARD TABLE
+                                                   ct_failed_from_handler   TYPE STANDARD TABLE
+                                                   ct_reported_from_handler TYPE STANDARD TABLE
+                                                   ct_mapped_from_handler   TYPE STANDARD TABLE
+                                                   ct_failed                TYPE STANDARD TABLE
+                                                   ct_reported              TYPE STANDARD TABLE.
+
+ENDINTERFACE.
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LCL_RESPONSE_HANDLER
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+CLASS lcl_response_handler DEFINITION FINAL
+  FRIENDS lif_response_handler. " To allow test injection
+
+  PUBLIC SECTION.
+    INTERFACES lif_response_handler.
+
+  PRIVATE SECTION.
+    METHODS check_for_invalid_key_changes IMPORTING io_corresponding_wrapper      TYPE REF TO if_csp_utl_corresponding
+                                                    is_create_set_instance        TYPE any
+                                                    is_control                    TYPE any
+                                                    is_mapped_key                 TYPE any
+                                                    irs_fixed_key_before_template TYPE REF TO data
+                                                    irs_fixed_key_after_template  TYPE REF TO data
+                                                    irs_mapped_instance_template  TYPE REF TO data.
+
+    METHODS get_binding_element_names IMPORTING io_entity                      TYPE REF TO if_csp_md_entity
+                                      RETURNING VALUE(rt_binding_element_name) TYPE tt_element_name_sorted.
+
+ENDCLASS.
+
+
+
+CLASS lcl_response_handler IMPLEMENTATION.
+
+  METHOD lif_response_handler~evaluate_direct_create.
+
+    DATA lrs_failed                    TYPE REF TO data.
+    DATA lrs_reported                  TYPE REF TO data.
+    DATA lrs_mapped                    TYPE REF TO data.
+    DATA lrs_fixed_key_before_template TYPE REF TO data.
+    DATA lrs_fixed_key_after_template  TYPE REF TO data.
+    DATA lrs_mapped_instance_template  TYPE REF TO data.
+
+    FIELD-SYMBOLS <ls_instance_key>     TYPE data.
+    FIELD-SYMBOLS <ls_control_key_elem> TYPE x.
+    FIELD-SYMBOLS <ls_instance_control> TYPE x.
+
+    " Get root entity metadata
+    DATA(lo_root_entity_md) = cl_csp_md_entity_factory=>get_instance( )->get_entity( iv_root_entity_name ).
+
+    " Create and assign control structure with all key elements flagged
+    DATA(lrs_control_all_key_elem) = lo_root_entity_md->for_runtime( )->new_structure_for_control(
+                                         lo_root_entity_md->get_primary_key_element_names( ) ).
+    ASSIGN lrs_control_all_key_elem->* TO <ls_control_key_elem> CASTING.
+
+    " Create workarea and assignments for single response entries
+    CREATE DATA lrs_failed LIKE LINE OF ct_failed_from_handler.
+    ASSIGN lrs_failed->* TO FIELD-SYMBOL(<ls_failed>).
+    ASSIGN COMPONENT c_element_name-pct_cid OF STRUCTURE <ls_failed> TO FIELD-SYMBOL(<lv_failed_cid>).
+    ASSIGN COMPONENT c_element_name-pct_is_draft OF STRUCTURE <ls_failed> TO FIELD-SYMBOL(<lv_failed_is_draft>).
+    ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <ls_failed> TO FIELD-SYMBOL(<ls_failed_key>).
+
+    CREATE DATA lrs_reported LIKE LINE OF ct_reported_from_handler.
+    ASSIGN lrs_reported->* TO FIELD-SYMBOL(<ls_reported>).
+    ASSIGN COMPONENT c_element_name-pct_cid OF STRUCTURE <ls_reported> TO FIELD-SYMBOL(<lv_reported_cid>).
+    ASSIGN COMPONENT c_element_name-pct_is_draft OF STRUCTURE <ls_reported> TO FIELD-SYMBOL(<lv_reported_is_draft>).
+    ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <ls_reported> TO FIELD-SYMBOL(<ls_reported_key>).
+
+    CREATE DATA lrs_mapped LIKE LINE OF ct_mapped_from_handler.
+    ASSIGN lrs_mapped->* TO FIELD-SYMBOL(<ls_mapped>).
+    ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <ls_mapped> TO FIELD-SYMBOL(<ls_mapped_key>).
+    ASSIGN COMPONENT c_element_name-pct_cid OF STRUCTURE <ls_mapped> TO FIELD-SYMBOL(<lv_mapped_cid>).
+    ASSIGN COMPONENT c_element_name-pct_is_draft OF STRUCTURE <ls_mapped> TO FIELD-SYMBOL(<lv_mapped_is_draft>).
+
+    " Create dynamic where condition for loops over responses
+    IF <lv_reported_is_draft> IS ASSIGNED.
+      " In case of draft enabled BOs, responses have to match in %CID and %IS_DRAFT
+      FINAL(lv_is_draft_exp) = COND #( WHEN iv_instance_kind = c_instance_kind-draft
+                                       THEN c_is_draft-on
+                                       ELSE c_is_draft-off ).
+    ENDIF.
+
+    " Get CORRESPONDING wrapper
+    DATA(lo_corresponding_wrapper) = cl_csp_utl_corresponding=>get_instance( ).
+
+    IF iv_in_activate_action = abap_false.
+      " Create key structures used to check for invalid key changes. The 'before' and 'after' key structures will be used for comparison.
+      CREATE DATA lrs_fixed_key_before_template LIKE <ls_mapped_key>.
+      CREATE DATA lrs_fixed_key_after_template LIKE <ls_mapped_key>.
+      CREATE DATA lrs_mapped_instance_template LIKE LINE OF ct_create_set_instance.
+    ENDIF.
+
+    FINAL(lv_switch_state) = cl_csp_trt_traitswitch_factory=>get_instance(
+                               )->get_feature_toggle_switch( c_feature_toggle_id-initial_pky_in_failed_create
+                               )->get_switch_state( ).
+
+    "#CSPINFO_7: Code change to improve performance.
+    SORT ct_reported_from_handler BY (c_element_name-pct_cid).
+    SORT ct_failed_from_handler BY (c_element_name-pct_cid).
+    SORT ct_mapped_from_handler BY (c_element_name-pct_cid).
+
+    " Do a backwards loop to keep index equality in case CREATE instances need to be removed from the create set
+    LOOP AT is_create_cid_mapping-internally_drawn_cids REFERENCE INTO FINAL(lrv_currently_evaluated_cid) STEP -1.
+      FINAL(lv_cid_mapping_index) = sy-tabix.
+
+      " Process REPORTED entries with matching %CID and %IS_DRAFT
+      IF ct_reported_from_handler IS NOT INITIAL.
+        READ TABLE ct_reported_from_handler WITH KEY (c_element_name-pct_cid) = lrv_currently_evaluated_cid->* BINARY SEARCH TRANSPORTING NO FIELDS.
+        IF sy-subrc = 0.
+          FINAL(lv_reported_start_index) = sy-tabix.
+          LOOP AT ct_reported_from_handler FROM lv_reported_start_index INTO <ls_reported>.
+            IF <lv_reported_cid> <> lrv_currently_evaluated_cid->*.
+              EXIT.
+            ELSE.
+              " ignore draft enabled BOs where responses do not match in %IS_DRAFT
+              IF <lv_reported_is_draft> IS ASSIGNED AND <lv_reported_is_draft> <> lv_is_draft_exp.
+                CONTINUE.
+              ENDIF.
+              " Execute logic in all other cases i.e. draft enabled BOs (response matches in %CID and %IS_DRAFT) or non-draft BOs
+              " Replace the internally drawn %CID of the REPORTED entry with the original %CID and add REPORTED entry to output
+              <lv_reported_cid> = is_create_cid_mapping-original_cids[ lv_cid_mapping_index ].
+
+              IF lv_switch_state = c_switch_state-inactive.
+
+                " New behavior
+                " ------------
+
+                CLEAR <ls_reported_key>.
+
+              ENDIF.
+
+              INSERT <ls_reported> INTO TABLE ct_reported.
+              " Delete evaluated REPORTED entry from handler response
+              DELETE ct_reported_from_handler.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
+
+      DATA(lv_instance_failed) = abap_false.
+
+      " Process FAILED entries with matching %CID and %IS_DRAFT
+      IF ct_failed_from_handler IS NOT INITIAL.
+        READ TABLE ct_failed_from_handler WITH KEY (c_element_name-pct_cid) = lrv_currently_evaluated_cid->* BINARY SEARCH TRANSPORTING NO FIELDS.
+        IF sy-subrc = 0.
+          FINAL(lv_failed_start_index) = sy-tabix.
+          LOOP AT ct_failed_from_handler FROM lv_failed_start_index INTO <ls_failed>.
+            IF <lv_failed_cid> <> lrv_currently_evaluated_cid->*.
+              EXIT.
+            ELSE.
+              " ignore draft enabled BOs where responses do not match in %IS_DRAFT
+              IF <lv_failed_is_draft> IS ASSIGNED AND <lv_failed_is_draft> <> lv_is_draft_exp.
+                CONTINUE.
+              ENDIF.
+              " Execute logic in all other cases i.e. draft enabled BOs (response matches in %CID and %IS_DRAFT) or non-draft BOs
+              lv_instance_failed = abap_true.
+              " Replace the internally drawn %CID of the FAILED entry with the original %CID and add FAILED entry to output
+              <lv_failed_cid> = is_create_cid_mapping-original_cids[ lv_cid_mapping_index ].
+
+              IF lv_switch_state = c_switch_state-inactive.
+
+                " New behavior
+                " ------------
+
+                CLEAR <ls_failed_key>.
+
+              ENDIF.
+
+              INSERT <ls_failed> INTO TABLE ct_failed.
+              " Delete evaluated FAILED entry from handler response
+              DELETE ct_failed_from_handler.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
+
+      IF lv_instance_failed = abap_true.
+        " Delete instance from create set
+        DELETE ct_create_set_instance INDEX lv_cid_mapping_index.
+      ENDIF.
+
+      DATA(lv_instance_mapped) = abap_false.
+
+      " Process MAPPED entries with matching %CID and %IS_DRAFT
+      IF ct_mapped_from_handler IS NOT INITIAL.
+        READ TABLE ct_mapped_from_handler WITH KEY (c_element_name-pct_cid) = lrv_currently_evaluated_cid->* BINARY SEARCH TRANSPORTING NO FIELDS.
+        IF sy-subrc = 0.
+          FINAL(lv_mapped_start_index) = sy-tabix.
+          LOOP AT ct_mapped_from_handler FROM lv_mapped_start_index INTO <ls_mapped>.
+            IF <lv_mapped_cid> <> lrv_currently_evaluated_cid->*.
+              EXIT.
+            ELSE.
+              " ignore draft enabled BOs where responses do not match in %IS_DRAFT
+              IF <lv_mapped_is_draft> IS ASSIGNED AND <lv_mapped_is_draft> <> lv_is_draft_exp.
+                CONTINUE.
+              ENDIF.
+              " Execute logic in all other cases i.e. draft enabled BOs (response matches in %CID and %IS_DRAFT) or non-draft BOs
+              " In case the handler returned more than one MAPPED response for an instance, only the first one is evaluated, further ones are ignored
+              " In case the instance already failed, MAPPED will also be ignored
+              IF lv_instance_mapped = abap_false AND lv_instance_failed = abap_false.
+                lv_instance_mapped = abap_true.
+
+                " Adjust keys from MAPPED information
+                ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE ct_create_set_instance[ lv_cid_mapping_index ] TO <ls_instance_key>.
+                ASSIGN COMPONENT c_element_name-pct_control OF STRUCTURE ct_create_set_instance[ lv_cid_mapping_index ] TO <ls_instance_control> CASTING.
+
+                " Check if keys with flagged %CONTROL got changed by the numbering exit
+                " This is only allowed during ACTIVATE as a workaround for late numbering
+                IF iv_in_activate_action = abap_false.
+                  check_for_invalid_key_changes(
+                      io_corresponding_wrapper      = lo_corresponding_wrapper
+                      is_create_set_instance        = ct_create_set_instance[ lv_cid_mapping_index ]
+                      is_control                    = <ls_instance_control>
+                      is_mapped_key                 = <ls_mapped_key>
+                      irs_fixed_key_before_template = lrs_fixed_key_before_template
+                      irs_fixed_key_after_template  = lrs_fixed_key_after_template
+                      irs_mapped_instance_template  = lrs_mapped_instance_template ).
+                ENDIF.
+
+                <ls_instance_key> = CORRESPONDING #( <ls_mapped_key> ).
+                <ls_instance_control> = <ls_instance_control> BIT-OR <ls_control_key_elem>.
+              ENDIF.
+              " Delete evaluated MAPPED entry from handler response
+              DELETE ct_mapped_from_handler.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
+
+      IF lv_instance_failed = abap_false AND lv_instance_mapped = abap_false.
+        " => Handler returned neither MAPPED nor FAILED response for a CREATE instance
+        RAISE SHORTDUMP NEW cx_csp_act_response( textid      = cx_csp_act_response=>en_no_failed_no_mapped
+                                                 entity_name = iv_root_entity_name )->enrich( ).
+      ENDIF.
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD lif_response_handler~evaluate_create_by_association.
+
+    DATA lrs_failed                    TYPE REF TO data.
+    DATA lrs_reported                  TYPE REF TO data.
+    DATA lrs_mapped                    TYPE REF TO data.
+    DATA lt_bind_mapping               TYPE cl_abap_corresponding=>mapping_table.
+    DATA lrs_key                       TYPE REF TO data.
+    DATA lrs_binding_create_set        TYPE REF TO data.
+    DATA lrs_binding_mapped            TYPE REF TO data.
+    DATA lrs_create_set_instance       TYPE REF TO data.
+    DATA lrs_fixed_key_before_template TYPE REF TO data.
+    DATA lrs_fixed_key_after_template  TYPE REF TO data.
+    DATA lrs_mapped_instance_template  TYPE REF TO data.
+
+    FIELD-SYMBOLS <ls_target_instance_key>     TYPE data.
+    FIELD-SYMBOLS <lt_instance_target>         TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <ls_target_instance_control> TYPE x.
+    FIELD-SYMBOLS <ls_control_key_elem>        TYPE x.
+
+    " Get target entity metadata
+    DATA(lo_target_entity_md) = cl_csp_md_entity_factory=>get_instance( )->get_entity( iv_target_entity_name ).
+
+    " Create and assign control structure with all key elements flagged
+    DATA(lrs_control_all_key_elem) = lo_target_entity_md->for_runtime( )->new_structure_for_control(
+                                         lo_target_entity_md->get_primary_key_element_names( ) ).
+    ASSIGN lrs_control_all_key_elem->* TO <ls_control_key_elem> CASTING.
+
+    " Create workarea and assignments for single response entries
+    CREATE DATA lrs_failed LIKE LINE OF ct_failed_from_handler.
+    ASSIGN lrs_failed->* TO FIELD-SYMBOL(<ls_failed>).
+    ASSIGN COMPONENT c_element_name-pct_cid OF STRUCTURE <ls_failed> TO FIELD-SYMBOL(<lv_failed_cid>).
+    ASSIGN COMPONENT c_element_name-pct_is_draft OF STRUCTURE <ls_failed> TO FIELD-SYMBOL(<lv_failed_is_draft>).
+    ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <ls_failed> TO FIELD-SYMBOL(<ls_failed_key>).
+
+    CREATE DATA lrs_reported LIKE LINE OF ct_reported_from_handler.
+    ASSIGN lrs_reported->* TO FIELD-SYMBOL(<ls_reported>).
+    ASSIGN COMPONENT c_element_name-pct_cid OF STRUCTURE <ls_reported> TO FIELD-SYMBOL(<lv_reported_cid>).
+    ASSIGN COMPONENT c_element_name-pct_is_draft OF STRUCTURE <ls_reported> TO FIELD-SYMBOL(<lv_reported_is_draft>).
+    ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <ls_reported> TO FIELD-SYMBOL(<ls_reported_key>).
+
+    CREATE DATA lrs_mapped LIKE LINE OF ct_mapped_from_handler.
+    ASSIGN lrs_mapped->* TO FIELD-SYMBOL(<ls_mapped>).
+    ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <ls_mapped> TO FIELD-SYMBOL(<ls_mapped_key>).
+    ASSIGN COMPONENT c_element_name-pct_cid OF STRUCTURE <ls_mapped> TO FIELD-SYMBOL(<lv_mapped_cid>).
+    ASSIGN COMPONENT c_element_name-pct_is_draft OF STRUCTURE <ls_mapped> TO FIELD-SYMBOL(<lv_mapped_is_draft>).
+
+    " Create dynamic where condition for loops over responses
+    IF <lv_reported_is_draft> IS ASSIGNED.
+      " In case of draft enabled BOs, responses have to match in %CID and %IS_DRAFT
+      FINAL(lv_is_draft_exp) = COND #( WHEN iv_instance_kind = c_instance_kind-draft
+                                       THEN c_is_draft-on
+                                       ELSE c_is_draft-off ).
+    ENDIF.
+
+    IF iv_in_activate_action = abap_false.
+      " Get CORRESPONDING wrapper
+      DATA(lo_corresponding_wrapper) = cl_csp_utl_corresponding=>get_instance( ).
+      " Create key structures used to check for invalid key changes. The 'before' and 'after' key structures will be used for comparison.
+      CREATE DATA lrs_fixed_key_before_template LIKE <ls_mapped_key>.
+      CREATE DATA lrs_fixed_key_after_template LIKE <ls_mapped_key>.
+    ELSE.
+      " Identify binding elements that are part of the target key and build mover which is used for later comparison (the numbering exit must not change these elements)
+      CLEAR lt_bind_mapping.
+      DATA(lt_target_primary_key_element) = lo_target_entity_md->get_primary_key_element_names( ).
+      DATA(lt_binding_element) = get_binding_element_names( lo_target_entity_md ).
+
+      LOOP AT lt_binding_element ASSIGNING FIELD-SYMBOL(<lv_binding_element>).
+        READ TABLE lt_target_primary_key_element WITH TABLE KEY table_line COMPONENTS table_line = <lv_binding_element> TRANSPORTING NO FIELDS.
+        IF sy-subrc = 0.
+          APPEND VALUE #( kind    = c_map_kind-mapping_component
+                          srcname = <lv_binding_element>
+                          dstname = <lv_binding_element> ) TO lt_bind_mapping.
+        ENDIF.
+      ENDLOOP.
+      APPEND VALUE #( kind = c_map_kind-mapping_except_all ) TO lt_bind_mapping.
+      CREATE DATA lrs_key LIKE <ls_mapped_key>.
+      ASSIGN lrs_key->* TO FIELD-SYMBOL(<ls_key>).
+      DATA(lo_key_bind_mover) = cl_abap_corresponding=>create( source      = <ls_key>
+                                                               destination = <ls_key>
+                                                               mapping     = lt_bind_mapping ).
+
+      " Create workareas for binding field comparison
+      CREATE DATA lrs_binding_create_set LIKE <ls_key>.
+      ASSIGN lrs_binding_create_set->* TO FIELD-SYMBOL(<ls_binding_create_set>).
+      CREATE DATA lrs_binding_mapped LIKE <ls_key>.
+      ASSIGN lrs_binding_mapped->* TO FIELD-SYMBOL(<ls_binding_mapped>).
+    ENDIF.
+
+
+    FINAL(lv_switch_state) = cl_csp_trt_traitswitch_factory=>get_instance(
+                               )->get_feature_toggle_switch( c_feature_toggle_id-initial_pky_in_failed_create
+                               )->get_switch_state( ).
+
+    SORT ct_reported_from_handler BY (c_element_name-pct_cid).
+    SORT ct_failed_from_handler BY (c_element_name-pct_cid).
+    SORT ct_mapped_from_handler BY (c_element_name-pct_cid).
+
+    " Do a backwards loop to keep index equality in case CBA instances need to be removed from create set
+    LOOP AT ct_create_set_instance REFERENCE INTO lrs_create_set_instance STEP -1.
+      FINAL(lv_create_set_index) = sy-tabix.
+
+      " Assign target instances of current CBA instance from create set
+      ASSIGN COMPONENT c_element_name-pct_target OF STRUCTURE lrs_create_set_instance->* TO <lt_instance_target>.
+      IF iv_in_activate_action = abap_false.
+        CREATE DATA lrs_mapped_instance_template LIKE LINE OF <lt_instance_target>.
+      ENDIF.
+
+
+      " Do a backwards loop to keep index equality in case instances need to be removed from CBA targets of the create set
+      LOOP AT it_cba_cid_mapping[ lv_create_set_index ]-internally_drawn_cids REFERENCE INTO FINAL(lrv_currently_evaluated_cid) STEP -1.
+        FINAL(lv_cid_mapping_index) = sy-tabix.
+
+        " Current %CID is accessed dynamically
+        " Process REPORTED entries with matching %CID and %IS_DRAFT
+        IF ct_reported_from_handler IS NOT INITIAL.
+          READ TABLE ct_reported_from_handler WITH KEY (c_element_name-pct_cid) = lrv_currently_evaluated_cid->* BINARY SEARCH TRANSPORTING NO FIELDS.
+          IF sy-subrc = 0.
+            FINAL(lv_reported_start_index) = sy-tabix.
+            LOOP AT ct_reported_from_handler FROM lv_reported_start_index INTO <ls_reported>.
+              IF <lv_reported_cid> <> lrv_currently_evaluated_cid->*.
+                EXIT.
+              ELSE.
+                " ignore draft enabled BOs where responses do not match in %IS_DRAFT
+                IF <lv_reported_is_draft> IS ASSIGNED AND <lv_reported_is_draft> <> lv_is_draft_exp.
+                  CONTINUE.
+                ENDIF.
+                " Execute logic in all other cases i.e. draft enabled BOs (response matches in %CID and %IS_DRAFT) or non-draft BOs
+                " Replace the internally drawn %CID of the REPORTED entry with the original %CID and add REPORTED entry to output
+                <lv_reported_cid> = it_cba_cid_mapping[ lv_create_set_index ]-original_cids[ lv_cid_mapping_index ].
+
+                IF lv_switch_state = c_switch_state-inactive.
+
+                  " New behavior
+                  " ------------
+
+                  CLEAR <ls_reported_key>.
+
+                ENDIF.
+
+                INSERT <ls_reported> INTO TABLE ct_reported.
+                " Delete evaluated REPORTED entry from handler response
+                DELETE ct_reported_from_handler.
+              ENDIF.
+            ENDLOOP.
+          ENDIF.
+        ENDIF.
+
+        DATA(lv_instance_failed) = abap_false.
+
+        " Process FAILED entries with matching %CID and %IS_DRAFT
+        IF ct_failed_from_handler IS NOT INITIAL.
+          READ TABLE ct_failed_from_handler WITH KEY (c_element_name-pct_cid) = lrv_currently_evaluated_cid->* BINARY SEARCH TRANSPORTING NO FIELDS.
+          IF sy-subrc = 0.
+            FINAL(lv_failed_start_index) = sy-tabix.
+            LOOP AT ct_failed_from_handler FROM lv_failed_start_index INTO <ls_failed>.
+              IF <lv_failed_cid> <> lrv_currently_evaluated_cid->*.
+                EXIT.
+              ELSE.
+                " ignore draft enabled BOs where responses do not match in %IS_DRAFT
+                IF <lv_failed_is_draft> IS ASSIGNED AND <lv_failed_is_draft> <> lv_is_draft_exp.
+                  CONTINUE.
+                ENDIF.
+                " Execute logic in all other cases i.e. draft enabled BOs (response matches in %CID and %IS_DRAFT) or non-draft BOs
+                lv_instance_failed = abap_true.
+                " Replace the internally drawn %CID of the FAILED entry with the original %CID and add FAILED entry to output
+                <lv_failed_cid> = it_cba_cid_mapping[ lv_create_set_index ]-original_cids[ lv_cid_mapping_index ].
+
+                IF lv_switch_state = c_switch_state-inactive.
+
+                  " New behavior
+                  " ------------
+
+                  CLEAR <ls_failed_key>.
+
+                ENDIF.
+
+                INSERT <ls_failed> INTO TABLE ct_failed.
+                " Delete evaluated FAILED entry from handler response
+                DELETE ct_failed_from_handler.
+              ENDIF.
+            ENDLOOP.
+          ENDIF.
+        ENDIF.
+
+        IF lv_instance_failed = abap_true.
+          " Delete instance from create set
+          DELETE <lt_instance_target> INDEX lv_cid_mapping_index.
+        ENDIF.
+
+        DATA(lv_instance_mapped) = abap_false.
+
+        " Process MAPPED entries with matching %CID and %IS_DRAFT
+        IF ct_mapped_from_handler IS NOT INITIAL.
+          READ TABLE ct_mapped_from_handler WITH KEY (c_element_name-pct_cid) = lrv_currently_evaluated_cid->* BINARY SEARCH TRANSPORTING NO FIELDS.
+          IF sy-subrc = 0.
+            FINAL(lv_mappped_start_index) = sy-tabix.
+            LOOP AT ct_mapped_from_handler FROM lv_mappped_start_index INTO <ls_mapped>.
+              IF <lv_mapped_cid> <> lrv_currently_evaluated_cid->*.
+                EXIT.
+              ELSE.
+                " ignore draft enabled BOs where responses do not match in %IS_DRAFT
+                IF <lv_mapped_is_draft> IS ASSIGNED AND <lv_mapped_is_draft> <> lv_is_draft_exp.
+                  CONTINUE.
+                ENDIF.
+                " Execute logic in all other cases i.e. draft enabled BOs (response matches in %CID and %IS_DRAFT) or non-draft BOs
+                " In case the handler returned more than one MAPPED response for a instance, only the first one is evaluated, further ones are ignored
+                " In case the instance already failed, MAPPED will also be ignored
+                IF lv_instance_mapped = abap_false AND lv_instance_failed = abap_false.
+                  " Assign key and control of the corresponding create set instance
+                  ASSIGN COMPONENT c_element_name-pct_key OF STRUCTURE <lt_instance_target>[ lv_cid_mapping_index ] TO <ls_target_instance_key>.
+                  ASSIGN COMPONENT c_element_name-pct_control OF STRUCTURE <lt_instance_target>[ lv_cid_mapping_index ] TO <ls_target_instance_control> CASTING.
+
+                  IF iv_in_activate_action = abap_false.
+                    " Check if keys with flagged %CONTROL got changed by the numbering exit
+                    " This is only allowed during ACTIVATE as a workaround for late numbering
+                    check_for_invalid_key_changes(
+                        io_corresponding_wrapper      = lo_corresponding_wrapper
+                        is_create_set_instance        = <lt_instance_target>[ lv_cid_mapping_index ]
+                        is_control                    = <ls_target_instance_control>
+                        is_mapped_key                 = <ls_mapped_key>
+                        irs_fixed_key_before_template = lrs_fixed_key_before_template
+                        irs_fixed_key_after_template  = lrs_fixed_key_after_template
+                        irs_mapped_instance_template  = lrs_mapped_instance_template ).
+                  ELSE.
+                    " During ACTIVATE, changing key elements with flagged %CONTROL is allowed as workaround for late numbering
+                    " In that case it is sufficient to check that no binding elements got changed
+                    <ls_key> = CORRESPONDING #( <ls_target_instance_key> ).
+                    lo_key_bind_mover->execute( EXPORTING source      = <ls_key>
+                                                CHANGING  destination = <ls_binding_create_set> ).
+                    <ls_key> = CORRESPONDING #( <ls_mapped_key> ).
+                    lo_key_bind_mover->execute( EXPORTING source      = <ls_key>
+                                                CHANGING  destination = <ls_binding_mapped> ).
+                    IF <ls_binding_create_set> <> <ls_binding_mapped>.
+                      " The handler implementation for early numbering is not allowed to change values of binding elements
+                      RAISE SHORTDUMP NEW cx_csp_act_response(
+                                              textid      = cx_csp_act_response=>en_handler_changed_binding
+                                              entity_name = iv_target_entity_name )->enrich( ).
+                    ENDIF.
+                  ENDIF.
+
+                  " Adjust keys from MAPPED information
+                  <ls_target_instance_key> = CORRESPONDING #( <ls_mapped_key> ).
+                  <ls_target_instance_control> = <ls_target_instance_control> BIT-OR <ls_control_key_elem>.
+                  lv_instance_mapped = abap_true.
+                ENDIF.
+                " Delete evaluated MAPPED entry from handler response
+                DELETE ct_mapped_from_handler.
+              ENDIF.
+            ENDLOOP.
+          ENDIF.
+        ENDIF.
+
+        IF lv_instance_failed = abap_false AND lv_instance_mapped = abap_false.
+          " => Handler returned neither MAPPED nor FAILED response for instance
+          RAISE SHORTDUMP NEW cx_csp_act_response( textid      = cx_csp_act_response=>en_no_failed_no_mapped
+                                                   entity_name = iv_target_entity_name )->enrich( ).
+        ENDIF.
+
+      ENDLOOP."inner index
+
+      " In case all targets got removed from the CBA instance, delete the complete CBA instance from the create set
+      IF <lt_instance_target> IS INITIAL.
+        DELETE ct_create_set_instance INDEX lv_create_set_index.
+      ENDIF.
+
+    ENDLOOP." outer index
+  ENDMETHOD.
+
+
+  METHOD check_for_invalid_key_changes.
+
+    " Key elements with flagged %CONTROL must not be changed by the early numbering exit
+    " This is made sure within this method
+
+    FIELD-SYMBOLS <ls_mapped_control> TYPE x.
+
+    io_corresponding_wrapper->corresponding_using_control( EXPORTING i_source = is_create_set_instance
+                                                           IMPORTING e_target = irs_fixed_key_before_template->* ).
+
+    " Move the mapped information into a helper structure with %CONTROL
+    irs_mapped_instance_template->* = CORRESPONDING #( is_mapped_key ).
+    " Copy the %CONTROL structure of the create set instance into the the helper structure
+    ASSIGN COMPONENT c_element_name-pct_control OF STRUCTURE irs_mapped_instance_template->* TO <ls_mapped_control> CASTING.
+    <ls_mapped_control> = is_control.
+
+    io_corresponding_wrapper->corresponding_using_control( EXPORTING i_source = irs_mapped_instance_template->*
+                                                           IMPORTING e_target = irs_fixed_key_after_template->* ).
+
+    IF irs_fixed_key_before_template->* <> irs_fixed_key_after_template->*.
+      RAISE SHORTDUMP NEW cx_csp_act_response( textid = cx_csp_act_response=>en_handler_invalid_change )->enrich( ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_binding_element_names.
+
+    io_entity->get_ancestor_relations( IMPORTING et_ancestor_relation = FINAL(lt_ancestor_relation) ).
+    LOOP AT lt_ancestor_relation REFERENCE INTO FINAL(lrs_ancestor_relation).
+
+      LOOP AT lrs_ancestor_relation->foreign_key_bindings REFERENCE INTO FINAL(lrs_foreign_key_binding).
+        INSERT lrs_foreign_key_binding->source INTO TABLE rt_binding_element_name.
+      ENDLOOP.
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LIF_RESPONSE_HANDLER_FACTORY
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+INTERFACE lif_response_handler_factory.
+
+  METHODS get_response_handler RETURNING VALUE(ro_response_handler) TYPE REF TO lif_response_handler.
+
+ENDINTERFACE.
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LCL_RESPONSE_HANDLER_FACTORY
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+CLASS lcl_response_handler_factory DEFINITION FINAL
+  FRIENDS lif_response_handler_factory. " To allow test injection
+
+  PUBLIC SECTION.
+    INTERFACES lif_response_handler_factory.
+
+    CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lif_response_handler_factory.
+
+  PRIVATE SECTION.
+    CLASS-DATA go_instance TYPE REF TO lif_response_handler_factory.
+
+ENDCLASS.
+
+
+
+CLASS lcl_response_handler_factory IMPLEMENTATION.
+
+  METHOD get_instance.
+    IF go_instance IS NOT BOUND.
+      go_instance = NEW lcl_response_handler_factory( ).
+    ENDIF.
+    ro_instance = go_instance.
+  ENDMETHOD.
+
+
+  METHOD lif_response_handler_factory~get_response_handler.
+    ro_response_handler = NEW lcl_response_handler( ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LIF_IMPLEMENTATION
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+INTERFACE lif_implementation.
+
+  "! Evaluate handler response and apply drawn keys to the create set
+  "! @parameter iv_root_entity_name           | ROOT entity name of the BO to be modified
+  "! @parameter iv_in_activate_action         | Whether the request was executed during an activate action
+  "! @parameter iv_instance_kind              | Active or draft
+  "! @parameter is_cid_mapping                | CID mapping for response evaluation
+  "! @parameter io_failed_wrapper             | Wrapper for FAILED structure which is of type RESPONSE FOR FAILED [root_entity_name].
+  "!                                            Stores failed instance keys.
+  "! @parameter io_reported_wrapper           | Wrapper for REPORTED structure which is of type RESPONSE FOR REPORTED [root_entity_name].
+  "!                                            Stores messages.
+  "! @parameter io_numbering_hdl_response_log | Recorded responses from the numbering handler.
+  "! @parameter cs_create_set                 | Currently processed create set
+  METHODS execute IMPORTING iv_root_entity_name           TYPE ty_root_entity_name
+                            iv_in_activate_action         TYPE abap_bool
+                            iv_instance_kind              TYPE ty_instance_kind
+                            is_cid_mapping                TYPE ty_numbering_cid_mapping
+                            io_failed_wrapper             TYPE REF TO if_csp_rsp_wrapper
+                            io_reported_wrapper           TYPE REF TO if_csp_rsp_wrapper
+                            io_numbering_hdl_response_log TYPE REF TO if_csp_rsp_log_read_only
+                  CHANGING  cs_create_set                 TYPE ty_create_set.
+
+ENDINTERFACE.
+
+
+
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+" LCL_IMPLEMENTATION
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+CLASS lcl_implementation DEFINITION FINAL.
+  PUBLIC SECTION.
+    INTERFACES lif_implementation.
+ENDCLASS.
+
+
+
+CLASS lcl_implementation IMPLEMENTATION.
+
+  METHOD lif_implementation~execute.
+
+    FIELD-SYMBOLS <lt_instance>              TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_failed_from_handler>   TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_reported_from_handler> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_mapped_from_handler>   TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_failed>                TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_reported>              TYPE STANDARD TABLE.
+
+    CHECK is_cid_mapping IS NOT INITIAL.
+
+
+    DATA(lo_response_handler) = lcl_response_handler_factory=>get_instance( )->get_response_handler( ).
+
+    IF is_cid_mapping-root_entity_creates IS NOT INITIAL.
+
+      " Assign direct CREATE instances of create set
+      ASSIGN cs_create_set-root_entity_create-root_instances_ref->* TO <lt_instance>.
+
+      " Set flag in create set to skip uniqueness check (CSP does not execute uniqueness check for entities with early numbering)
+      cs_create_set-root_entity_create-skip_primary_key_check = abap_true.
+
+      " Assign handler response entries for ROOT entity
+      DATA(lrt_failed_handler) =
+        io_numbering_hdl_response_log->get_log_entry_instances( iv_entity_name   = iv_root_entity_name
+                                                                iv_response_kind = c_response_kind-failed ).
+      ASSIGN lrt_failed_handler->* TO <lt_failed_from_handler>.
+
+      DATA(lrt_reported_handler) =
+        io_numbering_hdl_response_log->get_log_entry_instances( iv_entity_name   = iv_root_entity_name
+                                                                iv_response_kind = c_response_kind-reported ).
+      ASSIGN lrt_reported_handler->* TO <lt_reported_from_handler>.
+
+      DATA(lrt_mapped_handler) =
+        io_numbering_hdl_response_log->get_log_entry_instances( iv_entity_name   = iv_root_entity_name
+                                                                iv_response_kind = c_response_kind-mapped ).
+      ASSIGN lrt_mapped_handler->* TO <lt_mapped_from_handler>.
+
+      " Assign target tables for FAILED and REPORTED ROOT entries (MAPPED is only evaluated)
+      DATA(lrt_failed) = io_failed_wrapper->get_response_ref_for_entity( iv_root_entity_name ).
+      ASSIGN lrt_failed->* TO <lt_failed>.
+      DATA(lrt_reported) = io_reported_wrapper->get_response_ref_for_entity( iv_root_entity_name ).
+      ASSIGN lrt_reported->* TO <lt_reported>.
+
+      lo_response_handler->evaluate_direct_create(
+        EXPORTING iv_root_entity_name      = iv_root_entity_name
+                  iv_in_activate_action    = iv_in_activate_action
+                  iv_instance_kind         = iv_instance_kind
+                  is_create_cid_mapping    = is_cid_mapping-root_entity_creates
+        CHANGING  ct_create_set_instance   = <lt_instance>
+                  ct_failed_from_handler   = <lt_failed_from_handler>
+                  ct_reported_from_handler = <lt_reported_from_handler>
+                  ct_mapped_from_handler   = <lt_mapped_from_handler>
+                  ct_failed                = <lt_failed>
+                  ct_reported              = <lt_reported> ).
+
+      " If all direct create instances got removed, clear the reference
+      IF <lt_instance> IS INITIAL.
+        CLEAR cs_create_set-root_entity_create-root_instances_ref.
+      ENDIF.
+    ENDIF.
+
+
+    LOOP AT is_cid_mapping-creates_by_association ASSIGNING FIELD-SYMBOL(<ls_cba_mapping>).
+
+      " Get association metadata and target entity name
+      DATA(lo_assoc_md) = cl_csp_md_entity_factory=>get_instance( )->get_entity( <ls_cba_mapping>-source_entity_name )->association(
+          <ls_cba_mapping>-association_name ).
+      DATA(lv_target_entity_name) = lo_assoc_md->get_target_entity_name( ).
+
+      " Read CBA entry from create set and assign instances
+      READ TABLE cs_create_set-creates_by_association WITH KEY source_entity_name = <ls_cba_mapping>-source_entity_name association_name = <ls_cba_mapping>-association_name
+           ASSIGNING FIELD-SYMBOL(<ls_create_by_association>).
+      ASSIGN <ls_create_by_association>-instances_ref->* TO <lt_instance>.
+
+      " Set flag in create set to skip uniqueness check (CSP does not execute uniqueness check for entities with early numbering)
+      <ls_create_by_association>-skip_primary_key_check = abap_true.
+
+      " Assign handler response entries for CBA target entity
+      lrt_failed_handler =
+        io_numbering_hdl_response_log->get_log_entry_instances( iv_entity_name   = lv_target_entity_name
+                                                                iv_response_kind = c_response_kind-failed ).
+      ASSIGN lrt_failed_handler->* TO <lt_failed_from_handler>.
+
+      lrt_reported_handler =
+        io_numbering_hdl_response_log->get_log_entry_instances( iv_entity_name   = lv_target_entity_name
+                                                                iv_response_kind = c_response_kind-reported ).
+      ASSIGN lrt_reported_handler->* TO <lt_reported_from_handler>.
+
+      lrt_mapped_handler =
+        io_numbering_hdl_response_log->get_log_entry_instances( iv_entity_name   = lv_target_entity_name
+                                                                iv_response_kind = c_response_kind-mapped ).
+      ASSIGN lrt_mapped_handler->* TO <lt_mapped_from_handler>.
+
+      " Assign target tables for FAILED and REPORTED entries (MAPPED is only evaluated)
+      lrt_failed = io_failed_wrapper->get_response_ref_for_entity( lv_target_entity_name ).
+      ASSIGN lrt_failed->* TO <lt_failed>.
+      lrt_reported = io_reported_wrapper->get_response_ref_for_entity( lv_target_entity_name ).
+      ASSIGN lrt_reported->* TO <lt_reported>.
+
+      lo_response_handler->evaluate_create_by_association(
+        EXPORTING iv_target_entity_name    = lv_target_entity_name
+                  iv_in_activate_action    = iv_in_activate_action
+                  io_association_md        = lo_assoc_md
+                  iv_instance_kind         = iv_instance_kind
+                  it_cba_cid_mapping       = <ls_cba_mapping>-target_cids
+        CHANGING  ct_create_set_instance   = <lt_instance>
+                  ct_failed_from_handler   = <lt_failed_from_handler>
+                  ct_reported_from_handler = <lt_reported_from_handler>
+                  ct_mapped_from_handler   = <lt_mapped_from_handler>
+                  ct_failed                = <lt_failed>
+                  ct_reported              = <lt_reported> ).
+
+      " If all CBA instances got removed from the create set, delete the complete entry
+      IF <lt_instance> IS INITIAL.
+        DELETE cs_create_set-creates_by_association WHERE source_entity_name = <ls_create_by_association>-source_entity_name
+                                                      AND association_name   = <ls_create_by_association>-association_name.
+      ENDIF.
+
+    ENDLOOP.
+
+
+    " Collect remaining REPORTED entries from handler response
+    io_numbering_hdl_response_log->fill_wrappers_from_log_entries( VALUE #(
+                                                                       ( log_kind         = c_response_kind-reported
+                                                                         response_wrapper = io_reported_wrapper ) ) ).
+
+  ENDMETHOD.
+
+ENDCLASS.

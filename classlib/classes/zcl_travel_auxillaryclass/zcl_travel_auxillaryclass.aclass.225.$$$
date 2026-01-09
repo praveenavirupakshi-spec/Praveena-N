@@ -1,0 +1,25 @@
+CLASS zcl_travel_auxillaryclass DEFINITION INHERITING FROM cl_abap_behv
+  PUBLIC
+  FINAL
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+
+    CLASS-METHODS : get_cause_from_message
+      IMPORTING
+                msgid               TYPE symsgid
+                msgno               TYPE symsgno
+                id_depended         TYPE abap_boolean DEFAULT abap_false
+      RETURNING VALUE(failed_cause) TYPE if_abap_behv=>t_fail_cause.
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+ENDCLASS.
+
+
+
+CLASS zcl_travel_auxillaryclass IMPLEMENTATION.
+  METHOD get_cause_from_message.
+
+  ENDMETHOD.
+
+ENDCLASS.

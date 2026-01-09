@@ -1,0 +1,63 @@
+CLASS lhc_travel DEFINITION INHERITING FROM cl_abap_behavior_handler.
+  PRIVATE SECTION.
+
+    METHODS get_global_authorizations FOR GLOBAL AUTHORIZATION
+      IMPORTING REQUEST requested_authorizations FOR travel RESULT result.
+
+    METHODS earlynumbering_create FOR NUMBERING
+      IMPORTING entities FOR CREATE travel.
+
+ENDCLASS.
+
+CLASS lhc_travel IMPLEMENTATION.
+
+  METHOD get_global_authorizations.
+  ENDMETHOD.
+
+  METHOD earlynumbering_create.
+    DATA(lt_entities) = entities.
+
+    DELETE lt_entities WHERE TravelId IS NOT INITIAL.
+    TRY.
+        cl_numberrange_runtime=>number_get(
+          EXPORTING
+            nr_range_nr       = '01'
+            object            = '/DMO/TRV_M'
+            quantity          = CONV #( lines(  lt_entities ) )
+          IMPORTING
+            number            = DATA(lv_latest_num)
+            returncode        = DATA(lv_ret_code)
+            returned_quantity = DATA(lv_qnty)
+        ).
+      CATCH cx_nr_object_not_found  .
+      CATCH cx_number_ranges INTO DATA(lo_error).
+        LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<fs_entity>).
+          APPEND VALUE #( %cid = <fs_entity>-%cid
+                          %is_draft = <fs_entity>-%is_draft
+                          %key = <fs_entity>-%key ) TO failed-travel.
+
+          APPEND VALUE #( %cid = <fs_entity>-%cid
+                          %is_draft = <fs_entity>-%is_draft
+                         %key = <fs_entity>-%key
+                         %msg = lo_error ) TO reported-travel.
+        ENDLOOP.
+*        EXIT.
+    ENDTRY.
+
+    ASSERT lv_qnty = lines( lt_entities ).
+
+    DATA : lt_travel TYPE TABLE FOR MAPPED EARLY zi_pr_travel_dls,
+           ls_travel LIKE LINE OF lt_travel.
+
+    DATA(lv_curr_num) = lv_latest_num - lv_qnty.
+
+    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<fs_entities>).
+
+      lv_curr_num = lv_curr_num + 1.
+      APPEND VALUE #( %cid = <fs_entities>-%cid
+                       %is_draft = <fs_entities>-%is_draft
+                               TravelId = lv_curr_num ) TO mapped-travel.
+    ENDLOOP.
+  ENDMETHOD.
+
+ENDCLASS.

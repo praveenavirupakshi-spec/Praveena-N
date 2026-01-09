@@ -1,0 +1,32 @@
+"! See documentation of {@link .lif_implementation.METH:execute} of interface {@link .lcl_implementation.INTF:lif_implementation}.
+CLASS cl_csp_act_run_numbering_job DEFINITION
+PUBLIC
+FINAL
+CREATE PUBLIC .
+
+  PUBLIC SECTION.
+    INTERFACES if_csp_prc_act_early_umg_numb.
+    METHODS constructor.
+
+  PRIVATE SECTION.
+    DATA mo_implementation TYPE REF TO lif_implementation.
+
+ENDCLASS.
+
+
+
+CLASS CL_CSP_ACT_RUN_NUMBERING_JOB IMPLEMENTATION.
+
+
+  METHOD constructor.
+    mo_implementation = NEW lcl_implementation( ).
+  ENDMETHOD.
+
+
+  METHOD if_csp_prc_act_early_umg_numb~execute.
+
+    mo_implementation->execute( it_behv_change                = ct_behv_change
+                                io_numbering_hdl_response_log = io_numbering_hdl_response_log ).
+
+  ENDMETHOD.
+ENDCLASS.

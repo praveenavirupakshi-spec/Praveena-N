@@ -1,0 +1,102 @@
+CLASS zcl_read_tarvel_entity DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+  INTERFACES if_oo_adt_classrun.
+
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+ENDCLASS.
+
+
+
+CLASS zcl_read_tarvel_entity IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+   "short form
+*     READ ENTITY zi_pr_travel_det
+*      FROM VALUE #( ( %key-TravelId = '00000018'
+*                      %control = VALUE #( AgencyId = if_abap_behv=>mk-on
+*                                          CustomerId = if_abap_behv=>mk-on
+*                                          BeginDate = if_abap_behv=>mk-on
+*                                          EndDate = if_abap_behv=>mk-on ) ) )
+*      RESULT data(lt_travel_result)
+*      FAILED data(lt_failed_error).
+*
+*       if lt_failed_error is not INITIAL.
+*        out->write( 'Read Failure' ).
+*       else.
+*       out->write( lt_travel_result ).
+*       ENDIF.
+
+      "another way to write the read operation
+
+*      READ ENTITY zi_pr_travel_det
+**      FIELDS ( AgencyId CustomerId BeginDate EndDate )
+*       BY \_booking
+*       all fields
+*      WITH VALUE #( ( %key-TravelId = '00000018' )
+*                    ( %key-TravelId = '00000023' ) )
+*      RESULT data(lt_travel_result)
+*      FAILED data(lt_failed_error).
+*
+*       if lt_failed_error is not INITIAL.
+*        out->write( 'Read Failure' ).
+*       else.
+*       out->write( lt_travel_result ).
+*       ENDIF.
+
+  "reading multiple entities data
+   READ ENTITIES OF zi_pr_travel_det
+    ENTITY travel
+      all fields
+      WITH VALUE #( ( %key-TravelId = '00000099' )
+                    ( %key-TravelId = '000000100' ) )
+      RESULT data(lt_travel_result)
+
+      ENTITY booking
+      all fields
+      WITH VALUE #( ( %key-TravelId = '00000099'
+                     %key-BookingId = '0001' ) )
+      RESULT data(lt_booking_result)
+
+      ENTITY bookingsuppl
+      ALL FIELDS
+      WITH VALUE #( ( %key-TravelId = '00000018'
+                     %key-BookingId = '0003'
+                     %key-BookingSupplementId = '02' ) )
+      RESULT data(lt_bookingsuppl_res)
+      FAILED data(lt_failed_error) .
+
+       if lt_failed_error is not INITIAL.
+        out->write( 'Read Failure' ).
+       else.
+       out->write( lt_travel_result ).
+       out->write( lt_booking_result ).
+       out->write( lt_bookingsuppl_res ).
+       ENDIF.
+       
+       data: it_opttab type abp_behv_retrievals_tab,
+             lt_travel type table for READ IMPORT zi_pr_travel_det,
+             lt_trvl_result type table for READ RESULT zi_pr_travel_det.
+      lt_travel = VALUE #( ( %key-TravelId = '00000018'
+                      %control = VALUE #( AgencyId = if_abap_behv=>mk-on
+                                          CustomerId = if_abap_behv=>mk-on
+                                          BeginDate = if_abap_behv=>mk-on
+                                          EndDate = if_abap_behv=>mk-on ) ) ).
+      it_opttab = VALUE #( ( op = if_abap_behv=>op-r-read 
+                             entity_name = 'ZI_PR_TRAVEL_DET'
+                             instances = ref #( lt_travel )  
+                             results = ref #( lt_trvl_result  ) 
+                             ) ).
+                             
+          read ENTITIES OPERATIONS it_opttab                   
+             failed data(lt_failed_err).
+             
+                             
+                             
+             
+  ENDMETHOD.
+
+ENDCLASS.

@@ -1,0 +1,80 @@
+"! Class for negative listing at runtime for sub objects of development objects
+"! that have been exposed to customers (API State).
+class CL_ABAP_RELEASE_BLACKLIST definition
+  public
+  final
+  create private .
+
+public section.
+
+  types:
+    begin of caller_context,
+      progid type int4,
+      abapvrs type int4,
+    end of caller_context.
+  types:
+    begin of stack_entry,
+        program type reposrc-progname,
+        version type reposrc-uccheck,
+      end of stack_entry .
+  types:
+    stack_table type standard table of stack_entry with empty key .
+
+  "! Method for runtime negative list for method that must not be called
+  "! from classes of ABAP version ABAP for SAP CP.
+  "! The call of this method should be the first statement in the implementation
+  "! that should be negative listed. If the method is called from code of ABAP
+  "! version for SAP CP then the short dump CALL_METHOD_NOT_PERMITTED is raise
+  "! for the caller.
+  class-methods CHECK_VERSION_ABAP_FOR_SAP_CP .
+
+  "! Method to check for call from method SAP CP (version5)
+  "! @parameter return | true if called from SAP CP
+  class-methods IS_CALLED_BY_ABAP_FOR_SAP_CP
+    returning
+      value(RETURN) type ABAP_BOOL .
+
+  "! Returns current ABAP stack (technical program name and version only)
+  "! @parameter max   | maximum of requested entries (0 = all)
+  "! @parameter stack | table with current ABAP stack
+  class-methods GET_ABAP_STACK
+    importing
+      value(MAX) type I optional
+    returning
+      value(STACK) type STACK_TABLE .
+
+  "! Returns internal ABAP VM context of caller
+  "! @parameter cntxt | internal ABAP VM context
+  class-methods GET_CALLER_CONTEXT
+    returning
+      value(cntxt) type caller_context.
+  protected section.
+
+  private section.
+
+ENDCLASS.
+
+
+
+CLASS CL_ABAP_RELEASE_BLACKLIST IMPLEMENTATION.
+
+
+  method check_version_abap_for_sap_cp
+    by kernel module abkm_releaseblacklistcheckforsapcp.
+  endmethod.
+
+
+  method get_abap_stack
+    by kernel module abkm_currentabapstackwithversion.
+  endmethod.
+
+
+  method GET_CALLER_CONTEXT
+    by kernel module abKm_CurrentABAPCallerContext.
+  endmethod.
+
+
+  method is_called_by_abap_for_sap_cp
+    by kernel module abkm_iscalledbyabapforsapcp.
+  endmethod.
+ENDCLASS.

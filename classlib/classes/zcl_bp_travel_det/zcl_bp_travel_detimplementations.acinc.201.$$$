@@ -1,0 +1,340 @@
+CLASS lhc_travel DEFINITION INHERITING FROM cl_abap_behavior_handler.
+  PRIVATE SECTION.
+
+    METHODS get_instance_authorizations FOR INSTANCE AUTHORIZATION
+      IMPORTING keys REQUEST requested_authorizations FOR travel RESULT result.
+
+    METHODS get_global_authorizations FOR GLOBAL AUTHORIZATION
+      IMPORTING REQUEST requested_authorizations FOR travel RESULT result.
+
+    METHODS accepttravel FOR MODIFY
+      IMPORTING keys FOR ACTION travel~accepttravel RESULT result.
+
+    METHODS copytrvael FOR MODIFY
+      IMPORTING keys FOR ACTION travel~copytravel.
+
+    METHODS recalctotprice FOR MODIFY
+      IMPORTING keys FOR ACTION travel~recalctotprice.
+
+    METHODS rejecttravel FOR MODIFY
+      IMPORTING keys FOR ACTION travel~rejecttravel RESULT result.
+
+    METHODS get_instance_features FOR INSTANCE FEATURES
+      IMPORTING keys REQUEST requested_features FOR travel RESULT result.
+    METHODS validatecustomer FOR VALIDATE ON SAVE
+      IMPORTING keys FOR travel~validatecustomer.
+
+    METHODS earlynumbering_cba_booking FOR NUMBERING
+      IMPORTING entities FOR CREATE travel\_booking.
+
+    METHODS earlynumbering_create
+      FOR NUMBERING
+      IMPORTING entities
+                  FOR CREATE travel.
+
+ENDCLASS.
+
+CLASS lhc_travel IMPLEMENTATION.
+
+  METHOD get_instance_authorizations.
+  ENDMETHOD.
+
+  METHOD get_global_authorizations.
+  ENDMETHOD.
+
+  METHOD earlynumbering_create.
+    DATA(lt_entities) = entities.
+
+    DELETE lt_entities WHERE TravelId IS NOT INITIAL.
+    TRY.
+        cl_numberrange_runtime=>number_get(
+          EXPORTING
+            nr_range_nr       = '01'
+            object            = '/DMO/TRV_M'
+            quantity          = CONV #( lines(  lt_entities ) )
+          IMPORTING
+            number            = DATA(lv_latest_num)
+            returncode        = DATA(lv_ret_code)
+            returned_quantity = DATA(lv_qnty)
+        ).
+      CATCH cx_nr_object_not_found.
+      CATCH cx_number_ranges INTO DATA(lo_error).
+        LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<fs_entity>).
+          APPEND VALUE #( %cid = <fs_entity>-%cid
+                          %key = <fs_entity>-%key ) TO failed-travel.
+
+          APPEND VALUE #( %cid = <fs_entity>-%cid
+                         %key = <fs_entity>-%key
+                         %msg = lo_error ) TO reported-travel.
+        ENDLOOP.
+        EXIT.
+    ENDTRY.
+
+    ASSERT lv_qnty = lines( lt_entities ).
+
+    DATA : lt_travel TYPE TABLE FOR MAPPED EARLY zi_pr_travel_det,
+           ls_travel LIKE LINE OF lt_travel.
+
+    DATA(lv_curr_num) = lv_latest_num - lv_qnty.
+
+    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<fs_entities>).
+
+      lv_curr_num = lv_curr_num + 1.
+      APPEND VALUE #( %cid = <fs_entities>-%cid
+                               TravelId = lv_curr_num ) TO mapped-travel.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD earlynumbering_cba_Booking.
+
+    DATA: lv_max_numbering TYPE /dmo/booking_id.
+
+    READ ENTITIES OF zi_pr_travel_det IN LOCAL MODE
+      ENTITY travel BY \_booking
+        FROM CORRESPONDING #( entities )
+        LINK DATA(lt_link_data).
+
+    LOOP AT entities ASSIGNING FIELD-SYMBOL(<fs_link_data>)
+                                             GROUP BY <fs_link_data>-TravelId.
+
+      lv_max_numbering = REDUCE #( INIT lv_max = CONV /dmo/booking_id( '0' )
+                                   FOR ls_link IN lt_link_data WHERE
+                                   (  source-TravelId = <fs_link_data>-TravelId )
+                                    NEXT lv_max = COND /dmo/booking_id( WHEN lv_max < ls_link-target-BookingId
+                                                          THEN ls_link-target-BookingId
+                                                          ELSE lv_max_numbering ) ).
+
+      lv_max_numbering = REDUCE #( INIT lv_max = lv_max_numbering
+                                   FOR ls_entity IN entities WHERE
+                                   ( TravelId = <fs_link_data>-TravelId )
+                                   FOR ls_booking IN ls_entity-%target
+                                    NEXT lv_max = COND /dmo/booking_id( WHEN lv_max < ls_booking-BookingId
+                                                          THEN ls_booking-BookingId
+                                                          ELSE lv_max ) ).
+
+      LOOP AT entities ASSIGNING FIELD-SYMBOL(<fs_entity>)
+              USING KEY entity
+              WHERE TravelId = <fs_link_data>-TravelId.
+        LOOP AT <fs_entity>-%target ASSIGNING FIELD-SYMBOL(<fs_booking>).
+          APPEND CORRESPONDING #(  <fs_booking> ) TO mapped-booking ASSIGNING FIELD-SYMBOL(<fs_map>).
+
+          IF <fs_booking>-BookingId IS INITIAL.
+            lv_max_numbering += 10.
+            <fs_map>-BookingId = lv_max_numbering.
+          ENDIF.
+        ENDLOOP.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD acceptTravel.
+
+    MODIFY ENTITIES OF zi_pr_travel_det
+     IN LOCAL MODE
+      ENTITY travel
+        UPDATE FIELDS ( OverallStatus )
+          WITH VALUE #( FOR ls_key IN keys (
+                           %tky  = ls_key-%tky
+                           OverallStatus = 'A' ) )
+          REPORTED DATA(lt_reported).
+
+    READ ENTITIES OF zi_pr_travel_det
+       IN LOCAL MODE
+       ENTITY travel
+       ALL FIELDS WITH CORRESPONDING #( keys )
+       RESULT DATA(lt_result)
+       FAILED DATA(lt_failed)
+       REPORTED DATA(lt_reported_1).
+
+    result = VALUE #( FOR ls_res IN lt_result (
+                                    %tky = ls_res-%tky
+                                    %param = ls_res ) ).
+  ENDMETHOD.
+
+  METHOD copyTrvael.
+
+    DATA: lt_travel_new       TYPE TABLE FOR CREATE zi_pr_travel_det,
+          lt_booking_new      TYPE TABLE FOR CREATE zi_pr_travel_det\_booking,
+          lt_bookingsuppl_new TYPE TABLE FOR CREATE zi_booking_item\_bookingsuppl.
+
+    READ TABLE keys ASSIGNING FIELD-SYMBOL(<fs_without_cid>) WITH KEY %cid = ' '.
+    ASSERT <fs_without_cid> IS NOT ASSIGNED.
+    "CID should be filled because we are creating the new instance
+    READ ENTITIES OF zi_pr_travel_det IN LOCAL MODE
+        ENTITY travel
+           ALL FIELDS WITH CORRESPONDING #( keys )
+           RESULT DATA(lt_travel_result)
+           FAILED DATA(lt_failed).
+
+    READ ENTITIES OF zi_pr_travel_det IN LOCAL MODE
+        ENTITY travel BY \_booking
+           ALL FIELDS WITH CORRESPONDING #( lt_travel_result )
+           RESULT DATA(lt_booking_result).
+
+    READ ENTITIES OF zi_pr_travel_det IN LOCAL MODE
+      ENTITY booking BY \_bookingsuppl
+         ALL FIELDS WITH CORRESPONDING #( lt_booking_result )
+         RESULT DATA(lt_bookingsuppl_result).
+
+    LOOP AT lt_travel_result ASSIGNING FIELD-SYMBOL(<fs_travel_res>).
+
+*       APPEND INITIAL LINE TO lt_travel_new ASSIGNING FIELD-SYMBOL(<fs_travel_new>).
+*       <fs_travel_new>-%cid = keys[ key entity TravelId = <fs_travel_res>-TravelId ]-%cid.
+*       <fs_travel_new>-%data = CORRESPONDING #(  <fs_travel_res> EXCEPT TravelId ).
+
+      APPEND VALUE #( %cid = keys[ KEY entity TravelId = <fs_travel_res>-TravelId ]-%cid
+                      %data = CORRESPONDING #(  <fs_travel_res> EXCEPT TravelId ) )
+                      TO lt_travel_new ASSIGNING FIELD-SYMBOL(<fs_travel_new>).
+
+      " will get the Current system date
+      <fs_travel_new>-BeginDate = cl_abap_context_info=>get_system_date( ).
+      <fs_travel_new>-EndDate = cl_abap_context_info=>get_system_date( ) + 30.
+      "setting the booking status as open
+      <fs_travel_new>-OverallStatus = 'O'.
+
+      APPEND VALUE #( %cid_ref = <fs_travel_new>-%cid )
+                     TO lt_booking_new ASSIGNING FIELD-SYMBOL(<fs_booking_new>).
+
+      LOOP AT lt_booking_result ASSIGNING FIELD-SYMBOL(<fs_booking_res>)
+           USING KEY entity
+           WHERE TravelId = <fs_travel_res>-TravelId.
+        APPEND VALUE #( %cid = <fs_travel_new>-%cid && <fs_booking_res>-BookingId
+                        %data = CORRESPONDING #(  <fs_booking_res> EXCEPT TravelId ) )
+                        TO <fs_booking_new>-%target ASSIGNING FIELD-SYMBOL(<fs_book>).
+
+
+        <fs_book>-BookingStatus = 'N'.
+
+        APPEND VALUE #( %cid_ref = <fs_book>-%cid )
+                   TO lt_bookingsuppl_new ASSIGNING FIELD-SYMBOL(<fs_bookingsuppl_new>).
+
+        LOOP AT lt_bookingsuppl_result ASSIGNING FIELD-SYMBOL(<fs_booksuppl_res>)
+                                     USING KEY entity
+                                     WHERE TravelId =  <fs_travel_res>-TravelId
+                                     AND   BookingId = <fs_booking_res>-BookingId.
+          APPEND VALUE #( %cid = <fs_travel_new>-%cid && <fs_booking_res>-BookingId && <fs_booksuppl_res>-BookingSupplementId
+                          %data = CORRESPONDING #(  <fs_booksuppl_res> EXCEPT TravelId BookingId ) )
+                           TO <fs_bookingsuppl_new>-%target.
+        ENDLOOP.
+      ENDLOOP.
+    ENDLOOP.
+
+    "to persist this data using the modify operation
+
+    MODIFY ENTITIES OF zi_pr_travel_det
+      IN LOCAL MODE
+      ENTITY travel
+      CREATE FIELDS ( AgencyId CustomerId BeginDate EndDate BookingFee TotalPrice CurrencyCode OverallStatus Description
+       ) WITH lt_travel_new
+
+      ENTITY travel
+      CREATE BY \_booking
+      FIELDS ( BookingId BookingDate CustomerId CarrierId ConnectionId FlightDate FlightPrice CurrencyCode BookingStatus )
+      WITH lt_booking_new
+
+      ENTITY booking
+      CREATE BY \_bookingsuppl
+      FIELDS ( BookingSupplementId SupplementId Price CurrencyCode )
+      WITH lt_bookingsuppl_new
+
+      MAPPED DATA(it_mapped_copy)
+      FAILED DATA(it_failed_copy).
+
+    "need to pass mapped data to UI
+    mapped-travel = it_mapped_copy-travel.
+
+  ENDMETHOD.
+
+  METHOD recalcTotPrice.
+  ENDMETHOD.
+
+  METHOD rejectTravel.
+    MODIFY ENTITIES OF zi_pr_travel_det
+       IN LOCAL MODE
+        ENTITY travel
+          UPDATE FIELDS ( OverallStatus )
+            WITH VALUE #( FOR ls_key IN keys (
+                             %tky  = ls_key-%tky
+                             OverallStatus = 'X' ) )
+            REPORTED DATA(lt_reported).
+
+    READ ENTITIES OF zi_pr_travel_det
+       IN LOCAL MODE
+       ENTITY travel
+       ALL FIELDS WITH CORRESPONDING #( keys )
+       RESULT DATA(lt_result)
+       FAILED DATA(lt_failed)
+       REPORTED DATA(lt_reported_1).
+
+    result = VALUE #( FOR ls_res IN lt_result (
+                                    %tky = ls_res-%tky
+                                    %param = ls_res ) ).
+  ENDMETHOD.
+
+  METHOD get_instance_features.
+
+    READ ENTITIES OF zi_pr_travel_det IN LOCAL MODE
+     ENTITY travel
+        FIELDS ( TravelId OverallStatus )
+          WITH CORRESPONDING #( keys )
+           RESULT DATA(lt_result)
+           FAILED DATA(lt_failed).
+
+    result = VALUE #( FOR ls_res IN lt_result (
+                      %tky = ls_res-%tky
+                      %features-%action-acceptTravel = COND #(  WHEN ls_res-OverallStatus = 'A'
+                                                                THEN if_abap_behv=>fc-o-disabled
+                                                                ELSE if_abap_behv=>fc-o-enabled  )
+                      %features-%action-rejectTravel = COND #(  WHEN ls_res-OverallStatus = 'X'
+                                                                THEN if_abap_behv=>fc-o-disabled
+                                                                ELSE if_abap_behv=>fc-o-enabled )
+                      %features-%assoc-_booking  = COND #(  WHEN ls_res-OverallStatus = 'X'
+                                                                THEN if_abap_behv=>fc-o-disabled
+                                                                ELSE if_abap_behv=>fc-o-enabled ) ) ).
+
+
+
+
+  ENDMETHOD.
+
+  METHOD ValidateCustomer.
+    READ ENTITY IN LOCAL MODE zi_pr_travel_det
+     FIELDS ( CustomerId )
+      WITH CORRESPONDING #( keys )
+       RESULT DATA(lt_travel)
+       FAILED DATA(lt_failed).
+
+    DATA:  it_cust TYPE SORTED TABLE OF /dmo/customer WITH UNIQUE KEY customer_id.
+
+    it_cust = CORRESPONDING #( lt_travel DISCARDING DUPLICATES MAPPING customer_id = CustomerId ).
+    DELETE it_cust WHERE customer_id IS INITIAL.
+
+    SELECT FROM
+       /dmo/customer
+        FIELDS customer_id
+         FOR ALL ENTRIES IN @it_cust
+           WHERE customer_id = @it_cust-customer_id
+             INTO TABLE @DATA(it_cust_db).
+    IF sy-subrc = 0.
+
+    ENDIF.
+    
+   loop at lt_travel ASSIGNING FIELD-SYMBOL(<fs_travel>).
+     if <fs_travel>-CustomerId is INITIAL 
+      or not line_exists( it_cust_db[ customer_id = <fs_travel>-CustomerId ] ).
+      
+      APPEND VALUE #( %tky = <fs_travel>-%tky
+                       )  to failed-travel.
+      APPEND VALUE #( %tky = <fs_travel>-%tky
+                      %msg = new /dmo/cm_flight_messages(
+                                textid                = /dmo/cm_flight_messages=>customer_unkown
+                                customer_id           = <fs_travel>-CustomerId
+                                severity              = if_abap_behv_message=>severity-error
+                              )
+                      %element-CustomerId = if_abap_behv=>mk-on      
+                       )  to reported-travel.
+     endif.
+   ENDLOOP.
+ENDMETHOD.
+
+ENDCLASS.

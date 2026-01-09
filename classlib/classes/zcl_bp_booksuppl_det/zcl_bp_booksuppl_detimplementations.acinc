@@ -1,0 +1,45 @@
+CLASS lhc_bookingsuppl DEFINITION INHERITING FROM cl_abap_behavior_handler.
+
+  PRIVATE SECTION.
+
+    METHODS ValidateCurrencyCode FOR VALIDATE ON SAVE
+      IMPORTING keys FOR bookingsuppl~ValidateCurrencyCode.
+
+    METHODS ValidatePrice FOR VALIDATE ON SAVE
+      IMPORTING keys FOR bookingsuppl~ValidatePrice.
+
+    METHODS ValidateSupplement FOR VALIDATE ON SAVE
+      IMPORTING keys FOR bookingsuppl~ValidateSupplement.
+    METHODS calculateTotalPrice FOR DETERMINE ON MODIFY
+      IMPORTING keys FOR bookingsuppl~calculateTotalPrice.
+
+ENDCLASS.
+
+CLASS lhc_bookingsuppl IMPLEMENTATION.
+
+  METHOD ValidateCurrencyCode.
+  ENDMETHOD.
+
+  METHOD ValidatePrice.
+  ENDMETHOD.
+
+  METHOD ValidateSupplement.
+  ENDMETHOD.
+
+  METHOD calculateTotalPrice.
+
+   data: lt_travel type STANDARD TABLE OF zi_pr_travel_det  WITH UNIQUE HASHED KEY KEY COMPONENTS TravelId.
+
+  lt_travel = CORRESPONDING #( keys DISCARDING DUPLICATES MAPPING TravelId = TravelId ).
+   MODIFY ENTITIES OF zi_pr_travel_det
+     IN LOCAL MODE
+      ENTITY travel
+        EXECUTE recalcTotPrice
+          FROM CORRESPONDING #(  lt_travel ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+*"* use this source file for the definition and implementation of
+*"* local helper classes, interface definitions and type
+*"* declarations

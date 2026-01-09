@@ -1,0 +1,3144 @@
+"! <p class="shorttext synchronized" lang="en">OData handler for processor dispatching</p>
+CLASS /iwcor/cl_ds_proc_dispatcher DEFINITION
+  PUBLIC
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+*"* public components of class /IWCOR/CL_DS_PROC_DISPATCHER
+*"* do not include other source files here!!!
+
+    INTERFACES /iwcor/if_ds_processor .
+
+    "! <p class="shorttext synchronized" lang="en">Content-ID header</p>
+    CONSTANTS gc_content_id TYPE string VALUE 'Content-ID'. "#EC NOTEXT
+
+protected section.
+
+*"* protected components of class /IWCOR/CL_DS_PROC_DISPATCHER
+*"* do not include other source files here!!!
+    "! <p class="shorttext synchronized" lang="en">Service</p>
+  data MO_SERVICE type ref to /IWCOR/IF_DS_SVC_PROC .
+    "! <p class="shorttext synchronized" lang="en">OData Context</p>
+  data MO_CONTEXT type ref to /IWCOR/IF_DS_CNTXT .
+    "! <p class="shorttext synchronized" lang="en">Accept header</p>
+  data MV_HEADER_ACCEPT type STRING .
+    "! <p class="shorttext synchronized" lang="en">Class name (for runtime measurement)</p>
+  data MV_CLASSNAME type STRING .
+
+  class-methods GET_URI_CONTENT_ID_REF
+    importing
+      !IO_REQUEST type ref to /IWCOR/CL_REST_HTTP_REQ_PROV
+      !IO_CONTEXT type ref to /IWCOR/IF_REST_CONTEXT
+      !IT_BATCH type /IWCOR/IF_DS_PROC_BATCH=>BATCH_T
+      !IV_URI type STRING
+      !IV_SERVICE_ROOT type STRING
+    exporting
+      !EO_BATCH_CONTEXT type ref to /IWCOR/IF_REST_CONTEXT
+      !EV_CONTENT_ID_REF type STRING
+    raising
+      /IWCOR/CX_DS_ERROR .
+  class-methods GET_ENTITY_CANONICAL_URI
+    importing
+      !IO_ENTITY_SET type ref to /IWCOR/IF_DS_EDM_ENTITY_SET
+      !IT_KEY type STRING_TABLE
+    returning
+      value(RV_URI) type STRING
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process service request</p>
+    "!
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_SERVICE
+    importing
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process metadata request</p>
+    "!
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_METADATA
+    importing
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process batch request</p>
+    "!
+    "! @parameter io_request_entity | <p class="shorttext synchronized" lang="en">REST Multipart Entity</p>
+    "! @parameter io_response       | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @parameter ro_provider       | <p class="shorttext synchronized" lang="en">REST Entity Provider</p>
+  methods PROCESS_BATCH
+    importing
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_MP_ENTITY
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    returning
+      value(RO_PROVIDER) type ref to /IWCOR/IF_REST_ENTITY_PROVIDER
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process entity set request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Request</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_ENTITY_SET
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process entity set count request</p>
+    "!
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_ENTITY_SET_COUNT
+    importing
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process entity request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_ENTITY
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process entity exists request</p>
+    "!
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_ENTITY_EXISTS
+    importing
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process entity media request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_ENTITY_MEDIA
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process complex property request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_COMPLEX_PROPERTY
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process simple property request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_SIMPLE_PROPERTY
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process property value request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_PROPERTY_VALUE
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process link request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_LINK
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process link exists request</p>
+    "!
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_LINK_EXISTS
+    importing
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process links request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Entity</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_LINKS
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process links count request</p>
+    "!
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_LINKS_COUNT
+    importing
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process function import request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_FUNCTION_IMPORT
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_ENTITY optional
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Process function import value request</p>
+    "!
+    "! @parameter iv_http_method     | <p class="shorttext synchronized" lang="en">HTTP method</p>
+    "! @parameter io_uri             | <p class="shorttext synchronized" lang="en">OData URI</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods PROCESS_FUNCTION_IMPORT_VALUE
+    importing
+      !IV_HTTP_METHOD type STRING
+      !IO_URI type ref to /IWCOR/IF_DS_URI
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Get entity location</p>
+    "!
+    "! @parameter io_entity_set      | <p class="shorttext synchronized" lang="en">Entity set</p>
+    "! @parameter it_key             | <p class="shorttext synchronized" lang="en">Key literal values</p>
+    "! @parameter rv_location        | <p class="shorttext synchronized" lang="en">Location</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods GET_ENTITY_LOCATION
+    importing
+      !IO_ENTITY_SET type ref to /IWCOR/IF_DS_EDM_ENTITY_SET
+      !IT_KEY type STRING_TABLE
+    returning
+      value(RV_LOCATION) type STRING
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Write data to response entity</p>
+    "!
+    "! @parameter io_provider     | <p class="shorttext synchronized" lang="en">REST Entity Provider</p>
+    "! @parameter io_entity       | <p class="shorttext synchronized" lang="en">REST entity</p>
+    "! @parameter iv_content_type | <p class="shorttext synchronized" lang="en">Content type</p>
+  methods WRITE_TO
+    importing
+      !IO_PROVIDER type ref to /IWCOR/IF_REST_ENTITY_PROVIDER
+      !IO_ENTITY type ref to /IWCOR/IF_REST_ENTITY
+      !IV_CONTENT_TYPE type STRING .
+    "! <p class="shorttext synchronized" lang="en">Get classname of instance</p>
+    "!
+    "! @parameter io_object    | <p class="shorttext synchronized" lang="en">Object instance</p>
+    "! @parameter rv_classname | <p class="shorttext synchronized" lang="en">Classname</p>
+  class-methods GET_CLASSNAME
+    importing
+      !IO_OBJECT type ref to OBJECT
+    returning
+      value(RV_CLASSNAME) type STRING .
+    "! <p class="shorttext synchronized" lang="en">Parse batch request</p>
+    "!
+    "! @parameter io_request_entity  | <p class="shorttext synchronized" lang="en">REST Multipart Entity</p>
+    "! @parameter io_context         | <p class="shorttext synchronized" lang="en">OData context</p>
+    "! @parameter et_batch           | <p class="shorttext synchronized" lang="en">Batch data</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  class-methods PARSE_BATCH_REQUEST
+    importing
+      !IO_REQUEST_ENTITY type ref to /IWCOR/IF_REST_MP_ENTITY
+      !IO_CONTEXT type ref to /IWCOR/IF_DS_CNTXT
+    exporting
+      !ET_BATCH type /IWCOR/IF_DS_PROC_BATCH=>BATCH_T
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Write batch response</p>
+    "!
+    "! @parameter it_batch           | <p class="shorttext synchronized" lang="en">Batch data</p>
+    "! @parameter io_response        | <p class="shorttext synchronized" lang="en">REST Response</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  class-methods WRITE_BATCH_RESPONSE
+    importing
+      !IT_BATCH type /IWCOR/IF_DS_PROC_BATCH=>BATCH_T
+      !IO_RESPONSE type ref to /IWCOR/IF_REST_RESPONSE
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Write Content-ID</p>
+    "!
+    "! @parameter io_http_response_provider | <p class="shorttext synchronized" lang="en">HTTP Response provider</p>
+  class-methods WRITE_CONTENT_ID
+    importing
+      !ID_HANDLER_PARAMETER type ref to /IWCOR/IF_DS_PROC_BATCH=>HANDLER_PARAMETER_S
+      !IO_HTTP_RESPONSE_PROVIDER type ref to /IWCOR/CL_REST_HTTP_RESP_PROV .
+    "! <p class="shorttext synchronized" lang="en">Validate content type</p>
+    "!
+    "! @parameter it_supported_format | <p class="shorttext synchronized" lang="en">Format definitions</p>
+    "! @parameter iv_content_type     | <p class="shorttext synchronized" lang="en">Content type header</p>
+    "! @raising   /iwcor/cx_ds_error  | <p class="shorttext synchronized" lang="en">OData error</p>
+  class-methods VALIDATE_CONTENT_TYPE
+    importing
+      !IT_SUPPORTED_FORMAT type /IWCOR/IF_DS_SVC_PROC=>FORMAT_T
+      !IV_CONTENT_TYPE type STRING
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Get navigation path segment</p>
+  class-methods GET_NAVIGATION_PATH_SEGMENT
+    importing
+      !IT_NAVIGATION_PATH type /IWCOR/IF_DS_URI=>NAVIGATION_PATH_SEGMENT_T
+    returning
+      value(RD_NAVIGATION_PATH_SEGMENT) type ref to /IWCOR/IF_DS_URI=>NAVIGATION_PATH_SEGMENT_S
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Get conditional operation</p>
+    "!
+    "! @parameter rv_operation       | <p class="shorttext synchronized" lang="en">Operation</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+  methods GET_CONDITIONAL_OPERATION
+    returning
+      value(RV_OPERATION) type /IWCOR/IF_DS_SVC_PROC=>OPERATION
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Negotiate content type</p>
+    "!
+    "! @parameter it_supported_format | <p class="shorttext synchronized" lang="en">Format definitions</p>
+    "! @parameter iv_header_accept    | <p class="shorttext synchronized" lang="en">Accept header</p>
+    "! @parameter iv_format           | <p class="shorttext synchronized" lang="en">Format</p>
+    "! @parameter ev_format           | <p class="shorttext synchronized" lang="en">Format</p>
+    "! @parameter ev_content_type     | <p class="shorttext synchronized" lang="en">Content Type</p>
+    "! @raising   /iwcor/cx_ds_error  | <p class="shorttext synchronized" lang="en">OData error</p>
+  class-methods NEGOTIATE_CONTENT_TYPE
+    importing
+      !IT_SUPPORTED_FORMAT type /IWCOR/IF_DS_SVC_PROC=>FORMAT_T
+      !IV_HEADER_ACCEPT type STRING
+      !IV_FORMAT type STRING optional
+    exporting
+      value(EV_FORMAT) type STRING
+      !EV_CONTENT_TYPE type STRING
+    raising
+      /IWCOR/CX_DS_ERROR .
+    "! <p class="shorttext synchronized" lang="en">Negotiate format</p>
+    "!
+    "! @parameter it_supported_format | <p class="shorttext synchronized" lang="en">Format definitions</p>
+    "! @parameter iv_header_accept    | <p class="shorttext synchronized" lang="en">Accept header</p>
+    "! @parameter iv_format           | <p class="shorttext synchronized" lang="en">Format</p>
+    "! @parameter rv_format           | <p class="shorttext synchronized" lang="en">Format</p>
+    "! @raising   /iwcor/cx_ds_error  | <p class="shorttext synchronized" lang="en">OData error</p>
+  class-methods NEGOTIATE_FORMAT
+    importing
+      !IT_SUPPORTED_FORMAT type /IWCOR/IF_DS_SVC_PROC=>FORMAT_T
+      !IV_HEADER_ACCEPT type STRING
+      !IV_FORMAT type STRING optional
+    returning
+      value(RV_FORMAT) type STRING
+    raising
+      /IWCOR/CX_DS_ERROR .
+  PRIVATE SECTION.
+
+*"* private components of class /IWCOR/CL_DS_PROC_DISPATCHER
+*"* do not include other source files here!!!
+    "! <p class="shorttext synchronized" lang="en">Set virus scan profile</p>
+    "!
+    "! @parameter io_service         | <p class="shorttext synchronized" lang="en">Service</p>
+    "! @parameter io_entity          | <p class="shorttext synchronized" lang="en">REST representation</p>
+    "! @raising   /iwcor/cx_ds_error | <p class="shorttext synchronized" lang="en">OData error</p>
+    CLASS-METHODS set_virus_scan_profile
+      IMPORTING
+        !io_service TYPE REF TO /iwcor/if_ds_svc
+        !io_entity  TYPE REF TO /iwcor/if_rest_entity
+      RAISING
+        /iwcor/cx_ds_error .
+    "! <p class="shorttext synchronized" lang="en">Validate batch part URI</p>
+    "!
+    "! @parameter iv_service_root          | <p class="shorttext synchronized" lang="en">Service Root</p>
+    "! @parameter iv_uri                   | <p class="shorttext synchronized" lang="en">Request URI</p>
+    "! @raising   /iwcor/cx_ds_bad_request | <p class="shorttext synchronized" lang="en">OData client error - bad request</p>
+    CLASS-METHODS validate_batch_part_uri
+      IMPORTING
+        !iv_service_root TYPE string
+        !iv_uri          TYPE string
+      RAISING
+        /iwcor/cx_ds_bad_request .
+    "! <p class="shorttext synchronized" lang="en">Fill Content-ID reference</p>
+    "!
+    "! @parameter io_http_request          | <p class="shorttext synchronized" lang="en">REST Request</p>
+    "! @parameter io_changeset_entity      | <p class="shorttext synchronized" lang="en">REST representation</p>
+    "! @parameter cs_content_reference     | <p class="shorttext synchronized" lang="en">Content reference</p>
+    "! @parameter ct_content_reference     | <p class="shorttext synchronized" lang="en">Content references</p>
+    "! @raising   /iwcor/cx_ds_bad_request | <p class="shorttext synchronized" lang="en">OData client error - bad request</p>
+    CLASS-METHODS fill_content_id_reference
+      IMPORTING
+        !io_http_request      TYPE REF TO /iwcor/if_rest_request
+        !io_changeset_entity  TYPE REF TO /iwcor/if_rest_entity
+      CHANGING
+        !cs_content_reference TYPE /iwcor/if_ds_cntxt=>content_reference_s
+        !ct_content_reference TYPE /iwcor/if_ds_cntxt=>content_reference_t
+      RAISING
+        /iwcor/cx_ds_bad_request .
+ENDCLASS.
+
+
+
+CLASS /IWCOR/CL_DS_PROC_DISPATCHER IMPLEMENTATION.
+
+
+  METHOD /iwcor/if_ds_processor~process.
+    DATA:
+      lo_uri              TYPE REF TO /iwcor/if_ds_uri,
+      lv_http_method      TYPE string,
+      lv_content_type     TYPE string,
+      lo_move_cast_error  TYPE REF TO cx_sy_move_cast_error,
+      lo_multipart_entity TYPE REF TO /iwcor/if_rest_mp_entity,
+      lo_entity           TYPE REF TO /iwcor/if_rest_entity,
+      lo_ds_exception     TYPE REF TO /iwcor/cx_ds_exception.
+
+    mo_context = io_context.
+    TRY.
+        mo_service ?= io_context->get_service( ).
+      CATCH cx_sy_move_cast_error INTO lo_move_cast_error.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error
+          EXPORTING
+            previous = lo_move_cast_error.
+    ENDTRY.
+
+    mv_header_accept = io_request->get_header_field( if_http_header_fields=>accept ).
+
+    lv_http_method = io_request->get_method( ).
+    TRANSLATE lv_http_method TO UPPER CASE.
+    lo_uri = io_context->get_uri( ).
+
+    TRY.
+
+        CASE lo_uri->uri_type.
+
+            " service
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_0.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_service( io_uri = lo_uri io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity set
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_1 OR
+               /iwcor/if_ds_uri=>gc_uri_type_6b.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_entity_set(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_response = io_response ).
+              WHEN /iwcor/if_rest_request=>gc_method_post.
+                lo_entity = io_request->get_entity( ).
+                process_entity_set(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_request_entity = lo_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_2 OR
+               /iwcor/if_ds_uri=>gc_uri_type_6a.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get OR
+                   /iwcor/if_rest_request=>gc_method_delete.
+                process_entity(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_response = io_response ).
+              WHEN /iwcor/if_rest_request=>gc_method_put OR
+                   /iwcor/if_rest_request=>gc_method_merge OR
+                   /iwcor/if_rest_request=>gc_method_patch.
+                lo_entity = io_request->get_entity( ).
+                process_entity(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_request_entity = lo_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity complex property
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_3.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_complex_property(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_response = io_response ).
+              WHEN /iwcor/if_rest_request=>gc_method_put OR
+                   /iwcor/if_rest_request=>gc_method_merge OR
+                   /iwcor/if_rest_request=>gc_method_patch.
+                lo_entity = io_request->get_entity( ).
+                process_complex_property(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_request_entity = lo_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity simple property or entity simple property value
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_4 OR
+               /iwcor/if_ds_uri=>gc_uri_type_5.
+            IF lo_uri->value = abap_true.
+              CASE lv_http_method.
+                WHEN /iwcor/if_rest_request=>gc_method_get OR
+                     /iwcor/if_rest_request=>gc_method_delete.
+                  process_property_value(
+                    iv_http_method = lv_http_method
+                    io_uri = lo_uri
+                    io_response = io_response ).
+                WHEN /iwcor/if_rest_request=>gc_method_put OR
+                     /iwcor/if_rest_request=>gc_method_merge OR
+                     /iwcor/if_rest_request=>gc_method_patch.
+                  lo_entity = io_request->get_entity( ).
+                  process_property_value(
+                    iv_http_method = lv_http_method
+                    io_uri = lo_uri
+                    io_request_entity = lo_entity
+                    io_response = io_response ).
+                WHEN OTHERS.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+              ENDCASE.
+            ELSE.
+              CASE lv_http_method.
+                WHEN /iwcor/if_rest_request=>gc_method_get.
+                  process_simple_property(
+                    iv_http_method = lv_http_method
+                    io_uri = lo_uri
+                    io_response = io_response ).
+                WHEN /iwcor/if_rest_request=>gc_method_put OR
+                     /iwcor/if_rest_request=>gc_method_merge OR
+                     /iwcor/if_rest_request=>gc_method_patch.
+                  lo_entity = io_request->get_entity( ).
+                  process_simple_property(
+                    iv_http_method = lv_http_method
+                    io_uri = lo_uri
+                    io_request_entity = lo_entity
+                    io_response = io_response ).
+                WHEN OTHERS.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+              ENDCASE.
+            ENDIF.
+
+            " entity link
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_7a.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get OR
+                   /iwcor/if_rest_request=>gc_method_delete.
+                process_link(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_response = io_response ).
+              WHEN /iwcor/if_rest_request=>gc_method_put OR
+                   /iwcor/if_rest_request=>gc_method_merge OR
+                   /iwcor/if_rest_request=>gc_method_patch.
+                lo_entity = io_request->get_entity( ).
+                process_link(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_request_entity = lo_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity links
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_7b.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_links(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_response = io_response ).
+              WHEN /iwcor/if_rest_request=>gc_method_post.
+                lo_entity = io_request->get_entity( ).
+                process_links(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_request_entity = lo_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            "  $metadata
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_8.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_metadata( io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " $batch
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_9.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_post.
+                lv_content_type = io_request->get_header_field( if_http_header_fields=>content_type ).
+                TRANSLATE lv_content_type TO LOWER CASE.
+                IF lv_content_type IS INITIAL.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+                ELSEIF strlen( lv_content_type ) < 15 OR lv_content_type(15) <> /iwcor/if_rest_media_type=>gc_multipart_mixed.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_unsupp_media_type.
+                ENDIF.
+                TRY.
+                    lo_multipart_entity ?= io_request->get_entity( ).
+                  CATCH cx_sy_move_cast_error INTO lo_move_cast_error.
+                    RAISE EXCEPTION TYPE /iwcor/cx_ds_unsupp_media_type
+                      EXPORTING
+                        previous = lo_move_cast_error.
+                ENDTRY.
+                process_batch(
+                  io_request_entity = lo_multipart_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " function import
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_10 OR
+               /iwcor/if_ds_uri=>gc_uri_type_11 OR
+               /iwcor/if_ds_uri=>gc_uri_type_12 OR
+               /iwcor/if_ds_uri=>gc_uri_type_13.
+            lo_entity = io_request->get_entity( ).
+            process_function_import(
+              iv_http_method = lv_http_method
+              io_uri      = lo_uri
+              io_response = io_response
+              io_request_entity = lo_entity ).
+
+            " function import primitve
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_14.
+            IF lo_uri->value = abap_true.
+              process_function_import_value(
+                iv_http_method = lv_http_method
+                io_uri      = lo_uri
+                io_response = io_response ).
+            ELSE.
+              process_function_import(
+                iv_http_method = lv_http_method
+                io_uri      = lo_uri
+                io_response = io_response ).
+            ENDIF.
+
+            " entity set count
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_15.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_entity_set_count( io_uri = lo_uri io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity exists
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_16.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_entity_exists( io_uri = lo_uri io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " media resource
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_17.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get OR
+                   /iwcor/if_rest_request=>gc_method_delete.
+                process_entity_media(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_response = io_response ).
+              WHEN /iwcor/if_rest_request=>gc_method_put.
+                lo_entity = io_request->get_entity( ).
+                process_entity_media(
+                  iv_http_method = lv_http_method
+                  io_uri = lo_uri
+                  io_request_entity = lo_entity
+                  io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity link exists
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_50a.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_link_exists( io_uri = lo_uri io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+            " entity links count
+          WHEN /iwcor/if_ds_uri=>gc_uri_type_50b.
+            CASE lv_http_method.
+              WHEN /iwcor/if_rest_request=>gc_method_get.
+                process_links_count( io_uri = lo_uri io_response = io_response ).
+              WHEN OTHERS.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+            ENDCASE.
+
+          WHEN OTHERS.
+            RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDCASE.
+
+      CATCH /iwcor/cx_ds_exception INTO lo_ds_exception.
+
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error
+          EXPORTING
+            previous = lo_ds_exception.
+
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD fill_content_id_reference.
+
+    " Get Content-ID header. The Content-ID is according to the OData specification a request header of the MIME part. As Microsoft
+    " supported in their OData Library the Content-ID header as part of the request header and many clients & client libraries
+    " are already consuming this we also allow the Content-ID as MIME or request part.
+
+    "The following code extract shows a post request as part of a changeset within a batch request with the Content-ID header
+    "--changeset_694e-4fc2-e3e0
+    "Content-Type: application/http
+    "Content-Transfer-Encoding: binary
+    "Content-ID: 1  " 1. Content-ID as part of the mime header. This is specification conform
+
+    "POST Employees HTTP/1.1
+    "Content-Length: 100000
+    "Accept: application/json;odata=verbose
+    "Content-Type: application/json;odata=verbose
+    "Content-ID: 1 " 2. Content-ID as part of the request header. This is for compatibility reasons of existing clients.
+
+    DATA:
+      lv_mime_part_header TYPE string,
+      lv_request_header   TYPE string.
+
+    CLEAR cs_content_reference.
+    lv_mime_part_header = io_changeset_entity->get_header_field( gc_content_id ).
+    lv_request_header = io_http_request->get_header_field( gc_content_id ). "#EC NOTEXT
+
+    IF lv_mime_part_header IS NOT INITIAL AND lv_request_header IS NOT INITIAL.
+      cs_content_reference-content_id_location = /iwcor/if_ds_cntxt=>gc_request_and_mimepart_header.
+      cs_content_reference-id = lv_mime_part_header.
+    ELSEIF lv_request_header IS NOT INITIAL.
+      cs_content_reference-content_id_location = /iwcor/if_ds_cntxt=>gc_request_header.
+      cs_content_reference-id = lv_request_header.
+    ELSEIF lv_mime_part_header IS NOT INITIAL.
+      cs_content_reference-content_id_location = /iwcor/if_ds_cntxt=>gc_mimepart_header.
+      cs_content_reference-id = lv_mime_part_header.
+    ENDIF.
+
+    IF cs_content_reference-content_id_location IS NOT INITIAL.
+      READ TABLE ct_content_reference TRANSPORTING NO FIELDS WITH KEY id = cs_content_reference-id.
+      IF sy-subrc = 0.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+          EXPORTING
+            textid     = /iwcor/cx_ds_proc_error=>content_id_not_unique_ch_set
+            content_id = cs_content_reference-id.
+      ENDIF.
+      cs_content_reference-entity = io_http_request->get_entity( ).
+      INSERT cs_content_reference INTO TABLE ct_content_reference.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_classname.
+    DATA:
+      lv_classname TYPE string.
+    lv_classname = cl_abap_classdescr=>get_class_name( io_object ).
+    FIND REGEX '^\\[[:alpha:]]+=(.*)$' IN lv_classname SUBMATCHES rv_classname.
+    IF sy-subrc <> 0.
+      rv_classname = lv_classname.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_conditional_operation.
+    DATA:
+      ld_conditional_info TYPE REF TO /iwcor/if_ds_cntxt=>conditional_info_s,
+      lv_method           TYPE string.
+
+    ld_conditional_info = mo_context->get_conditional_info( ).
+    IF ld_conditional_info IS BOUND AND ld_conditional_info->request IS BOUND.
+      lv_method = ld_conditional_info->request->get_method( ).
+      CASE lv_method.
+        WHEN /iwcor/if_rest_message=>gc_method_get.
+          rv_operation = /iwcor/if_ds_svc_proc=>gc_operation_read.
+        WHEN /iwcor/if_rest_message=>gc_method_put OR
+             /iwcor/if_rest_message=>gc_method_merge OR
+             /iwcor/if_rest_message=>gc_method_patch.
+          rv_operation = /iwcor/if_ds_svc_proc=>gc_operation_update.
+        WHEN /iwcor/if_rest_message=>gc_method_delete.
+          rv_operation = /iwcor/if_ds_svc_proc=>gc_operation_delete.
+        WHEN OTHERS.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>conditional_header_not_allowed
+              method = lv_method.
+      ENDCASE.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_entity_canonical_uri.
+    DATA:
+      lo_entity_container TYPE REF TO /iwcor/if_ds_edm_entity_cont,
+      lv_key_predicate    TYPE string,
+      lv_key              TYPE string,
+      lo_entity_type      TYPE REF TO /iwcor/if_ds_edm_entity_type,
+      lo_property         TYPE REF TO /iwcor/if_ds_edm_property,
+      lt_property         TYPE /iwcor/if_ds_edm_entity_type=>key_property_t,
+      lv_number_of_keys   TYPE i,
+      lv_lines            TYPE i,
+      lo_simple_type      TYPE REF TO /iwcor/if_ds_edm_simple_type,
+      lo_move_cast_error  TYPE REF TO cx_sy_move_cast_error,
+      lv_name             TYPE string,
+      lv_literal          TYPE string.
+
+    lo_entity_type = io_entity_set->get_entity_type( ).
+    lo_entity_type->get_key_properties( IMPORTING et_key_property = lt_property ).
+
+    lv_number_of_keys = lines( lt_property ).
+    lv_lines = lines( it_key ).
+    IF lv_lines <> lv_number_of_keys.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+    ENDIF.
+
+    IF lines( lt_property ) = 1.
+      READ TABLE lt_property INDEX 1 INTO lo_property.
+      TRY.
+          lo_simple_type ?= lo_property->get_type( ).
+        CATCH cx_sy_move_cast_error INTO lo_move_cast_error.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error
+            EXPORTING
+              previous = lo_move_cast_error.
+      ENDTRY.
+      READ TABLE it_key INDEX 1 INTO lv_key.
+      lv_key_predicate = lo_simple_type->to_uri_literal( lv_key ).
+    ELSE.
+      LOOP AT lt_property INTO lo_property.
+        TRY.
+            lo_simple_type ?= lo_property->get_type( ).
+          CATCH cx_sy_move_cast_error INTO lo_move_cast_error.
+            RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error
+              EXPORTING
+                previous = lo_move_cast_error.
+        ENDTRY.
+        READ TABLE it_key INDEX sy-tabix INTO lv_key.
+        lv_name = lo_property->get_name( ).
+        lv_literal = lo_simple_type->to_uri_literal( lv_key ).
+        IF lv_key_predicate IS INITIAL.
+          CONCATENATE lv_name '=' lv_literal INTO lv_key_predicate.
+        ELSE.
+          CONCATENATE lv_key_predicate ',' lv_name '=' lv_literal INTO lv_key_predicate.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+    lv_name = io_entity_set->get_name( ).
+    lo_entity_container = io_entity_set->get_entity_container( ).
+    IF lo_entity_container->is_default_entity_container = abap_true.
+      CONCATENATE lv_name '(' lv_key_predicate ')' INTO rv_uri.
+    ELSE.
+      lv_literal = lo_entity_container->get_name( ).
+      CONCATENATE lv_literal '.' lv_name '(' lv_key_predicate ')' INTO rv_uri.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_entity_location.
+    DATA:
+      lv_canonical_uri TYPE string,
+      lv_service_root  TYPE string.
+
+    lv_canonical_uri = get_entity_canonical_uri( io_entity_set = io_entity_set it_key = it_key ).
+    lv_service_root = mo_context->get_service_root_absolute( ).
+
+    CONCATENATE lv_service_root lv_canonical_uri INTO rv_location.
+  ENDMETHOD.
+
+
+  METHOD get_navigation_path_segment.
+    IF it_navigation_path IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF lines( it_navigation_path ) > 1.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+        EXPORTING
+          textid = /iwcor/cx_ds_proc_unsupported=>nav_properties_unsupported.
+    ENDIF.
+    READ TABLE it_navigation_path INDEX 1 REFERENCE INTO rd_navigation_path_segment.
+    IF sy-subrc IS NOT INITIAL.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_uri_content_id_ref.
+
+    DATA:
+      lt_content_reference     TYPE /iwcor/if_ds_cntxt=>content_reference_t,
+      lt_content_reference_uri TYPE /iwcor/if_ds_cntxt=>content_reference_t,
+      ls_content_reference     TYPE /iwcor/if_ds_cntxt=>content_reference_s,
+      lv_navigation_path       TYPE string,
+      lv_content_id_ref        TYPE string,
+      lv_service_root          TYPE string,
+      ls_object                TYPE /iwcor/if_rest_context=>object_parameter_s,
+      lv_method                TYPE string,
+      lv_length                TYPE i,
+      lv_uri                   TYPE string,
+      lv_found                 TYPE abap_bool.
+
+    CLEAR: eo_batch_context, ev_content_id_ref.
+
+    CHECK io_request->get_request( )->get_method( ) = /iwcor/if_rest_request=>gc_method_get.
+
+    " service root is pre-checked before in PARSE_BATCH_REQUEST by VALIDATE_BATCH_PART_URI: assert this!
+    lv_uri = cl_http_utility=>if_http_utility~normalize_url( iv_uri ).
+    ASSERT lv_uri CS iv_service_root
+       AND sy-fdpos = 0.
+
+    " subtract service root from read request URI to get the resource path
+    lv_length = strlen( iv_service_root ).
+    lv_uri = lv_uri+lv_length.
+
+    " check if content-id-ref is used in URI on GET operation:
+    " content-id-ref means that first resource URI segment starts with '$'
+    FIND REGEX '^\$([^?\/]*)(/[^?]*)?' IN lv_uri SUBMATCHES lv_content_id_ref lv_navigation_path.
+    CHECK sy-subrc = 0.
+
+    " exclude non-content-id-ref in URI, i.e.
+    " exclude requests that seems to have a content-id-ref, but are OData artefacts:
+    " - $-segments not to be tested: "~/ES(k)/$value", "~/ES(k)/$count", "~/ES(k)/$links/np"
+    " - $-segment possible as resource path: "~/$metadata", "~/$batch"
+    CHECK NOT (    lv_content_id_ref = 'batch'
+                OR lv_content_id_ref = 'metadata' ).
+
+    " found conntent-id-ref in URI
+    ev_content_id_ref = lv_content_id_ref.
+
+    " Check for found content-id-reference in request URI
+    ls_content_reference-content_id_location = /iwcor/if_ds_cntxt=>gc_request_uri.    " i.e. content-id is in URI (content-id-ref)
+    ls_content_reference-id = ev_content_id_ref.
+    ls_content_reference-navigation_path = lv_navigation_path.
+
+    " check if a previous changeset has set the found content-id-ref as content-id
+    LOOP AT it_batch INTO DATA(ls_batch) WHERE change_set IS NOT INITIAL.
+      LOOP AT ls_batch-change_set->* INTO DATA(ls_changeset).
+        ASSERT ls_changeset-context IS BOUND.
+        TRY.
+            ls_changeset-context->get_parameter(
+              EXPORTING
+                iv_name  = /iwcor/if_ds_cntxt=>gc_param_content_references
+              IMPORTING
+                ev_value = lt_content_reference ).
+
+            READ TABLE lt_content_reference INTO DATA(ls_changeset_content_reference)
+              WITH KEY id = ev_content_id_ref.
+            IF sy-subrc = 0.
+              " check changeset operation method: only POST is supported to be referenced
+              " [only POST requests return data and a location header to resolve a content-id-ref in GET]
+              lv_method = ls_changeset_content_reference-entity->get_header_field( if_http_header_fields_sap=>request_method ).
+              IF lv_method <> /iwcor/if_rest_request=>gc_method_post.
+                RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+                  EXPORTING
+                    textid               = /iwcor/cx_ds_proc_error=>content_id_invalid_method_ref
+                    method_ref_operation = lv_method
+                    content_id           = ev_content_id_ref.
+              ENDIF.
+              lv_found = abap_true.                           " found referenced changeset!
+              eo_batch_context ?= io_context->clone( ).       " clone context for query-operation
+              ls_object-instance = ls_changeset-context.      " set found changeset's context in query context
+              eo_batch_context->set_parameter(                " changeset's context update automatically become visible for query operation
+                iv_name  = /iwcor/if_ds_cntxt=>gc_param_changeset_context
+                iv_value = ls_object ).
+              " a list of content references is expected as context parameter
+              APPEND ls_content_reference TO lt_content_reference_uri.
+              eo_batch_context->set_parameter(
+                iv_name  = /iwcor/if_ds_cntxt=>gc_param_content_references
+                iv_value = lt_content_reference_uri ).
+              EXIT. " exit inner loop
+            ENDIF.
+
+          CATCH cx_sy_conversion_error.
+        ENDTRY.
+      ENDLOOP.
+      IF lv_found = abap_true.
+        EXIT.
+      ENDIF.
+    ENDLOOP.
+
+    " missing content-id for content-id-ref
+    IF lv_found = abap_false.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+        EXPORTING
+          textid     = /iwcor/cx_ds_proc_error=>content_id_missing
+          content_id = ev_content_id_ref.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD negotiate_content_type.
+    DATA:
+      ld_format       TYPE REF TO /iwcor/if_ds_svc_proc=>format_s,
+      lt_content_type TYPE string_table,
+      lo_parser_error TYPE REF TO /iwcor/cx_rest_parser_error.
+
+    IF it_supported_format IS INITIAL AND iv_format IS INITIAL.
+      RETURN.
+    ELSEIF iv_format IS NOT INITIAL.
+      READ TABLE it_supported_format WITH KEY format = iv_format REFERENCE INTO  ld_format.
+      IF sy-subrc = 0.
+        ev_format = ld_format->abap_format.
+        ev_content_type = ld_format->content_type.
+        RETURN.
+      ELSE.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+      ENDIF.
+    ENDIF.
+
+    LOOP AT it_supported_format REFERENCE INTO  ld_format.
+      APPEND ld_format->content_type TO lt_content_type.
+    ENDLOOP.
+
+    CLEAR ev_content_type.
+
+    TRY.
+        ev_content_type = /iwcor/cl_rest_http_utils=>negotiate_content_type(
+          iv_header_accept = iv_header_accept
+          it_supported_content_type = lt_content_type ).
+      CATCH /iwcor/cx_rest_parser_error INTO lo_parser_error.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request
+          EXPORTING
+            previous = lo_parser_error.
+    ENDTRY.
+
+    IF ev_content_type IS NOT INITIAL.
+      READ TABLE it_supported_format WITH KEY content_type = ev_content_type REFERENCE INTO ld_format.
+      IF sy-subrc = 0.
+        ev_format = ld_format->abap_format.
+      ELSE.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+      ENDIF.
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_not_acceptable.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD negotiate_format.
+    negotiate_content_type(
+      EXPORTING
+        it_supported_format = it_supported_format
+        iv_header_accept    = iv_header_accept
+        iv_format           = iv_format
+      IMPORTING
+        ev_format           = rv_format ).
+  ENDMETHOD.
+
+
+  METHOD parse_batch_request.
+    DATA:
+      lt_entity                  TYPE /iwcor/if_rest_mp_entity=>rest_entity_t,
+      lo_entity                  TYPE REF TO /iwcor/if_rest_entity,
+      lo_multipart_entity        TYPE REF TO /iwcor/if_rest_mp_entity,
+      lt_changeset_entity        TYPE /iwcor/if_rest_mp_entity=>rest_entity_t,
+      lo_changeset_entity        TYPE REF TO /iwcor/if_rest_entity,
+      lo_http_request_provider   TYPE REF TO /iwcor/cl_rest_http_req_prov,
+      lo_http_request            TYPE REF TO /iwcor/if_rest_request,
+      lv_content_type            TYPE string,
+      lv_service_root            TYPE string,
+      lv_script_name             TYPE string,
+      lv_method                  TYPE string,
+      lv_uri                     TYPE string,
+      ls_content_reference       TYPE /iwcor/if_ds_cntxt=>content_reference_s,
+      lt_content_reference       TYPE /iwcor/if_ds_cntxt=>content_reference_t,
+      lt_content_reference_query TYPE /iwcor/if_ds_cntxt=>content_reference_t,
+      lo_context                 TYPE REF TO /iwcor/if_rest_context,
+      lo_changeset_context       TYPE REF TO /iwcor/if_rest_context,
+      ls_batch                   TYPE /iwcor/if_ds_proc_batch=>batch_s,
+      ls_handler_parameter       TYPE /iwcor/if_ds_proc_batch=>handler_parameter_s,
+      lo_rest_handler_exception  TYPE REF TO /iwcor/cx_rest_handler_ex,
+      lo_move_cast_error         TYPE REF TO cx_sy_move_cast_error,
+      lo_batch_operation_context TYPE REF TO /iwcor/if_rest_context,
+      lt_content_id              TYPE string_table,
+      lt_used_content_id_ref     TYPE string_table,
+      ls_content_reference_query TYPE /iwcor/if_ds_cntxt=>content_reference_s,
+      lr_content_id_ref          TYPE REF TO /iwcor/if_ds_cntxt=>content_reference_t,
+      lv_content_id_ref          TYPE string.
+
+    lv_service_root = io_context->get_service_root( ).
+    lo_context ?= io_context->get_object( '~parent' ).      "#EC NOTEXT
+    lo_context->get_parameter( EXPORTING iv_name = 'script_name' IMPORTING ev_value = lv_script_name ). "#EC NOTEXT
+
+    lt_entity = io_request_entity->get_entities( ).
+
+    IF lines( lt_entity ) = 0.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_batch_payload
+        EXPORTING
+          textid = /iwcor/cx_ds_batch_payload=>missing_operations.
+    ENDIF.
+
+    LOOP AT lt_entity INTO lo_entity.
+      CLEAR ls_batch.
+
+      IF lo_entity IS NOT BOUND.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_batch_payload
+          EXPORTING
+            textid = /iwcor/cx_ds_batch_payload=>invalid_payload.
+      ENDIF.
+
+      lo_entity->get_content_type( IMPORTING ev_media_type = lv_content_type ).
+      CASE lv_content_type.
+        WHEN /iwcor/if_rest_media_type=>gc_multipart_mixed.
+          TRY.
+              lo_multipart_entity ?= lo_entity.
+            CATCH cx_sy_move_cast_error INTO lo_move_cast_error.
+              RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request
+                EXPORTING
+                  previous = lo_move_cast_error.
+          ENDTRY.
+          CREATE DATA ls_batch-change_set.
+          lt_changeset_entity = lo_multipart_entity->get_entities( ).
+          lo_changeset_context = lo_context->clone( ).        " each changeset has its own context (all operations share it)
+          CLEAR lt_content_reference.
+          LOOP AT lt_changeset_entity INTO lo_changeset_entity.
+            IF lo_changeset_entity IS NOT BOUND.
+              RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+            ENDIF.
+            lo_changeset_entity->get_content_type( IMPORTING ev_media_type = lv_content_type ).
+            IF lv_content_type = /iwcor/if_rest_media_type=>gc_appl_http.
+              TRY.
+                  CREATE OBJECT lo_http_request_provider
+                    EXPORTING
+                      io_entity      = lo_changeset_entity
+                      iv_script_name = lv_script_name
+                      iv_base_uri    = lv_service_root.
+                CATCH /iwcor/cx_rest_handler_ex INTO lo_rest_handler_exception.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request
+                    EXPORTING
+                      previous = lo_rest_handler_exception.
+              ENDTRY.
+              lo_http_request = lo_http_request_provider->get_request( ).
+              lv_uri = lo_http_request->get_uri( ).
+              lv_method = lo_http_request->get_method( ).
+              validate_batch_part_uri( iv_uri = lv_uri iv_service_root = lv_service_root ).
+
+              CASE lv_method.
+                WHEN /iwcor/if_rest_request=>gc_method_post OR
+                  /iwcor/if_rest_request=>gc_method_put OR
+                  /iwcor/if_rest_request=>gc_method_patch OR
+                  /iwcor/if_rest_request=>gc_method_merge OR
+                  /iwcor/if_rest_request=>gc_method_delete.
+
+                  fill_content_id_reference(
+                    EXPORTING
+                      io_http_request      = lo_http_request
+                      io_changeset_entity  = lo_changeset_entity
+                    CHANGING
+                      cs_content_reference = ls_content_reference
+                      ct_content_reference = lt_content_reference ).
+
+                  ls_handler_parameter-request = lo_http_request.
+                  ls_handler_parameter-response = /iwcor/cl_rest_message_builder=>create_response(
+                      iv_status_code   = /iwcor/cl_rest_status_code=>gc_server_error_not_impl
+                      iv_reason_phrase = if_http_status=>reason_501 ).
+                  ls_handler_parameter-context = lo_changeset_context.
+                  APPEND ls_handler_parameter TO ls_batch-change_set->*.
+                WHEN OTHERS.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+              ENDCASE.
+            ELSE.
+              RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+            ENDIF.
+          ENDLOOP.
+          IF lt_content_reference IS NOT INITIAL.
+            lo_changeset_context->set_parameter( iv_name = /iwcor/if_ds_cntxt=>gc_param_content_references iv_value = lt_content_reference ).
+          ENDIF.
+        WHEN /iwcor/if_rest_media_type=>gc_appl_http.
+          TRY.
+              CREATE OBJECT lo_http_request_provider
+                EXPORTING
+                  io_entity      = lo_entity
+                  iv_script_name = lv_script_name
+                  iv_base_uri    = lv_service_root.
+            CATCH /iwcor/cx_rest_handler_ex INTO lo_rest_handler_exception.
+              RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request
+                EXPORTING
+                  previous = lo_rest_handler_exception.
+          ENDTRY.
+          lo_http_request = lo_http_request_provider->get_request( ).
+
+          " get content-id for query used for content-id echo;
+          " this is not a content-id-ref used in a request-URI
+          fill_content_id_reference(
+            EXPORTING
+              io_http_request      = lo_http_request
+              io_changeset_entity  = lo_entity
+            CHANGING
+              cs_content_reference = ls_content_reference_query
+              ct_content_reference = lt_content_reference_query ).
+
+          lv_uri = lo_http_request->get_uri( ).
+          validate_batch_part_uri( iv_uri = lv_uri iv_service_root = lv_service_root ).
+
+          " check operation's URI for content-id-ref like '.../$xxx/...';
+          " if found in URI, check in previous changesets for corresponding 'content-id' setting;
+          " if no content-id-ref exists, no specific query's operation context is needed, i.e. keep the global batch context
+          " (i.e. following method does not return a new read operation batch context via 'lo_batch_operation_context'
+          get_uri_content_id_ref(
+            EXPORTING
+              io_request      = lo_http_request_provider
+              io_context      = lo_context
+              it_batch        = et_batch
+              iv_uri          = lv_uri
+              iv_service_root = lv_service_root
+            IMPORTING
+              eo_batch_context  = lo_batch_operation_context
+              ev_content_id_ref = lv_content_id_ref ).
+
+          CREATE DATA ls_batch-query_operation.
+
+          lv_method = lo_http_request->get_method( ).
+
+          IF lv_method = /iwcor/if_rest_request=>gc_method_get.
+            ls_batch-query_operation->request = lo_http_request.
+            ls_batch-query_operation->response = /iwcor/cl_rest_message_builder=>create_response(
+              iv_status_code   = /iwcor/cl_rest_status_code=>gc_server_error_not_impl
+              iv_reason_phrase = if_http_status=>reason_501 ).
+
+            IF lo_batch_operation_context IS BOUND.
+              ls_batch-query_operation->context = lo_batch_operation_context.
+              " append found content-id-ref to complete list of used batch request's content-id-refs;
+              " used in batch request validation for 'content-id' usage below
+              APPEND lv_content_id_ref TO lt_used_content_id_ref.
+            ELSE.
+              ls_batch-query_operation->context = lo_context.
+            ENDIF.
+
+            " fill 'content-id', if set in query operation's URI;
+            " keep 'content-id' from query operation for echo
+            IF ls_content_reference_query IS NOT INITIAL.
+
+              lr_content_id_ref ?= ls_batch-query_operation->context->get_parameter_reference( /iwcor/if_ds_cntxt=>gc_param_content_references ).
+              IF lr_content_id_ref IS BOUND.
+                APPEND ls_content_reference_query TO lr_content_id_ref->*.
+              ELSE.
+                ls_batch-query_operation->context->set_parameter(
+                  iv_name  = /iwcor/if_ds_cntxt=>gc_param_content_references
+                  iv_value = lt_content_reference_query ).
+              ENDIF.
+            ENDIF.
+
+          ELSE.
+            RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+          ENDIF.
+
+        WHEN OTHERS.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+      ENDCASE.
+      APPEND ls_batch TO et_batch.
+    ENDLOOP.
+
+    " if content-id-refs are used in query: the assignment to 'content-id' must be unique in the batch request;
+    " unique content-id's within a changeset is already checked in method FILL_CONTENT_ID_REFERENCE;
+    " it is too strict to ensure that all content-ids over all changesets are unique
+    IF lines( lt_used_content_id_ref ) > 0.
+      LOOP AT et_batch INTO ls_batch WHERE change_set IS NOT INITIAL.
+        " all changeset operations share the same context,
+        " i.e. reading the first changeset operation's context is sufficient
+        READ TABLE ls_batch-change_set->* INTO ls_handler_parameter INDEX 1.
+        TRY.
+            CLEAR lt_content_reference.
+            ls_handler_parameter-context->get_parameter(
+              EXPORTING iv_name  = /iwcor/if_ds_cntxt=>gc_param_content_references
+              IMPORTING ev_value = lt_content_reference ).
+            LOOP AT lt_content_reference INTO ls_content_reference.
+              READ TABLE lt_content_id TRANSPORTING NO FIELDS WITH TABLE KEY table_line = ls_content_reference-id.
+              IF sy-subrc = 0.
+                READ TABLE lt_used_content_id_ref TRANSPORTING NO FIELDS WITH KEY table_line = ls_content_reference-id.
+                IF sy-subrc = 0.
+                  RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+                    EXPORTING
+                      textid     = /iwcor/cx_ds_proc_error=>content_id_not_unique_batch
+                      content_id = ls_content_reference-id.
+                ENDIF.
+              ENDIF.
+              APPEND ls_content_reference-id TO lt_content_id.
+            ENDLOOP.
+          CATCH cx_sy_conversion_error.
+            ASSERT 0 = 1. " must not happen here
+        ENDTRY.
+      ENDLOOP.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD process_batch.
+    DATA:
+      lt_batch     TYPE /iwcor/if_ds_proc_batch=>batch_t,
+      lv_handle    TYPE i,
+      lo_processor TYPE REF TO /iwcor/if_ds_proc_batch.
+
+    parse_batch_request( EXPORTING io_request_entity = io_request_entity io_context = mo_context IMPORTING et_batch = lt_batch ).
+
+    lo_processor = mo_service->get_batch_processor( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_BATCH~EXECUTE'. "#EC NOTEXT
+    lo_processor->execute( lt_batch ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    write_batch_response( it_batch = lt_batch  io_response = io_response ).
+  ENDMETHOD.
+
+
+  METHOD process_complex_property.
+    DATA:
+      lv_handle              TYPE i,
+      lv_merge_semantics     TYPE abap_bool,
+      lt_header_field        TYPE tihttpnvp,
+      lo_provider            TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity              TYPE REF TO /iwcor/if_rest_entity,
+      lv_operation           TYPE /iwcor/if_ds_svc_proc=>operation,
+      lo_processor           TYPE REF TO /iwcor/if_ds_proc_entity_cprop,
+      lv_header_content_type TYPE string.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service /iwcor/if_ds_svc_proc=>gc_proc_type_entity_cprop.
+
+    lo_processor = mo_service->get_complex_property_processor( ).
+
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_cprop~read'. "#EC NOTEXT
+        lo_provider = lo_processor->read(
+          io_entity_set      = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key             = io_uri->key_predicates
+          it_property_path   = io_uri->property_path
+          it_navigation_path = io_uri->navigation_path
+          iv_for             = lv_operation
+          iv_format          = lv_format ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_put OR
+           /iwcor/if_rest_request=>gc_method_merge OR
+           /iwcor/if_rest_request=>gc_method_patch.
+
+        IF io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " validate content type
+        lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+        validate_content_type(
+          it_supported_format = lt_supported_format
+          iv_content_type = lv_header_content_type ).
+
+        " merge semantics
+        IF iv_http_method = /iwcor/if_rest_request=>gc_method_put.
+          lv_merge_semantics = abap_false.
+        ELSE.
+          lv_merge_semantics = abap_true.
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_cprop~update'. "#EC NOTEXT
+        lo_processor->update(
+          EXPORTING
+            io_request_entity  = io_request_entity
+            io_entity_set      = lo_entity_set
+            it_key             = io_uri->key_predicates
+            it_property_path   = io_uri->property_path
+            iv_merge_semantics = lv_merge_semantics
+          IMPORTING
+           et_header_field     = lt_header_field ).
+        stop_runtime_measurement mo_context lv_handle.
+
+
+        " Handle prefer header
+        IF lt_header_field IS NOT INITIAL.
+          io_response->set_header_fields( lt_header_field ).
+        ENDIF.
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD process_entity.
+    DATA:
+      lv_handle              TYPE i,
+      lv_merge_semantics     TYPE abap_bool,
+      lt_header_field        TYPE tihttpnvp,
+      lo_provider            TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity              TYPE REF TO /iwcor/if_rest_entity,
+      lv_operation           TYPE /iwcor/if_ds_svc_proc=>operation,
+      lo_processor           TYPE REF TO /iwcor/if_ds_proc_entity,
+      lv_header_content_type TYPE string.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service /iwcor/if_ds_svc_proc=>gc_proc_type_entity.
+
+    lo_processor = mo_service->get_entity_processor( ).
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_ENTITY~READ'. "#EC NOTEXT
+        IF io_uri->navigation_path IS INITIAL.
+          lo_provider = lo_processor->read(
+           io_entity_set      = lo_entity_set
+           is_function_import_info = ls_function_import_info
+           it_key             = io_uri->key_predicates
+           it_expand          = io_uri->expand
+           it_select          = io_uri->select
+           io_filter          = io_uri->filter
+           iv_for             = lv_operation
+           iv_format          = lv_format ).
+        ELSE.
+          lo_provider = lo_processor->read(
+            io_entity_set      = lo_entity_set
+            is_function_import_info = ls_function_import_info
+            it_key             = io_uri->key_predicates
+            it_navigation_path = io_uri->navigation_path
+            it_expand          = io_uri->expand
+            it_select          = io_uri->select
+            io_filter          = io_uri->filter
+            iv_for             = lv_operation
+            iv_format          = lv_format ).
+        ENDIF.
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_put OR
+           /iwcor/if_rest_request=>gc_method_merge OR
+           /iwcor/if_rest_request=>gc_method_patch.
+
+        " system query option are not allowed (except $filter)
+        IF io_uri->expand IS NOT INITIAL OR
+           io_uri->select IS NOT INITIAL OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " navigation path is not supported for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " validate content type
+        lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+        validate_content_type(
+          it_supported_format = lt_supported_format
+          iv_content_type = lv_header_content_type ).
+
+        " merge semantics
+        IF iv_http_method = /iwcor/if_rest_request=>gc_method_put.
+          lv_merge_semantics = abap_false.
+        ELSE.
+          lv_merge_semantics = abap_true.
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_ENTITY~UPDATE'. "#EC NOTEXT
+        lo_processor->update(
+          EXPORTING
+           io_request_entity  = io_request_entity
+           io_entity_set      = lo_entity_set
+           it_key             = io_uri->key_predicates
+           io_filter          = io_uri->filter
+           iv_merge_semantics = lv_merge_semantics
+          IMPORTING
+           et_header_field    = lt_header_field ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        "handle response
+        IF lt_header_field IS NOT INITIAL.
+          io_response->set_header_fields( lt_header_field ).
+        ENDIF.
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+
+      WHEN /iwcor/if_rest_request=>gc_method_delete.
+
+        " system query option are not allowed
+        IF io_uri->expand IS NOT INITIAL OR
+           io_uri->select IS NOT INITIAL OR
+           io_uri->filter IS BOUND OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " navigation path is not supporeted for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_ENTITY~DELETE'. "#EC NOTEXT
+        lo_processor->delete(
+            io_entity_set      = lo_entity_set
+            it_key             = io_uri->key_predicates ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD process_entity_exists.
+    DATA:
+      lv_handle    TYPE i,
+      lo_entity    TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor TYPE REF TO /iwcor/if_ds_proc_entity,
+      lv_exists    TYPE abap_bool.
+
+    init_entity_set_func_import /iwcor/if_rest_request=>gc_method_get io_uri lo_entity_set ls_function_import_info.
+
+    lo_processor = mo_service->get_entity_processor( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_ENTITY~exists'. "#EC NOTEXT
+    lv_exists = lo_processor->exists(
+          io_entity_set      = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key             = io_uri->key_predicates
+          it_navigation_path = io_uri->navigation_path
+          io_filter          = io_uri->filter ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    IF lv_exists = abap_true.
+      lo_entity = io_response->create_entity( ).
+      lo_entity->set_string_data( '1' ).
+      lo_entity->set_content_type( /iwcor/if_rest_media_type=>gc_text_plain ).
+      io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_not_found.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD process_entity_media.
+    DATA:
+      lv_handle       TYPE i,
+      lt_header_field TYPE tihttpnvp,
+      lo_provider     TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity       TYPE REF TO /iwcor/if_rest_entity,
+      lv_operation    TYPE /iwcor/if_ds_svc_proc=>operation,
+      lo_processor    TYPE REF TO /iwcor/if_ds_proc_entity_media,
+      lo_service      TYPE REF TO /iwcor/if_ds_svc.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service /iwcor/if_ds_svc_proc=>gc_proc_type_entity_media.
+
+    lo_processor = mo_service->get_media_link_processor( ).
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_media~read'. "#EC NOTEXT
+        lo_provider = lo_processor->read(
+          io_entity_set           = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key                  = io_uri->key_predicates
+          it_navigation_path      = io_uri->navigation_path
+          io_filter               = io_uri->filter
+          iv_for                  = lv_operation
+          iv_format               = lv_format ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          " Set default content type
+          lv_content_type = io_response->get_header_field( iv_name = if_http_header_fields=>content_type ).
+          IF lv_content_type IS INITIAL.
+            io_response->set_header_field(
+                    EXPORTING
+                      iv_name  =  if_http_header_fields=>content_type                " Header Name
+                      iv_value =  /iwcor/if_rest_media_type=>gc_appl_octet_stream ). " Header Value
+          ENDIF.
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_put.
+
+        " system query option are not allowed
+        IF io_uri->filter IS BOUND OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " navigation path is not supported for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " virus scanning
+        lo_service = mo_context->get_service( ).
+        set_virus_scan_profile( io_service = lo_service io_entity = io_request_entity ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_media~update'. "#EC NOTEXT
+        lo_processor->update(
+          EXPORTING
+           io_request_entity  = io_request_entity
+           io_entity_set      = lo_entity_set
+           it_key             = io_uri->key_predicates
+          IMPORTING
+           et_header_field    = lt_header_field ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        "handle response
+        IF lt_header_field IS NOT INITIAL.
+          io_response->set_header_fields( lt_header_field ).
+        ENDIF.
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+
+      WHEN /iwcor/if_rest_request=>gc_method_delete.
+
+        " system query option are not allowed
+        IF io_uri->filter IS BOUND OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " navigation path is not supported for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_media~delete'. "#EC NOTEXT
+        lo_processor->delete(
+           io_entity_set      = lo_entity_set
+           it_key             = io_uri->key_predicates ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+  ENDMETHOD.
+
+
+  METHOD process_entity_set.
+    DATA:
+      lv_handle                  TYPE i,
+      lo_entity_type             TYPE REF TO /iwcor/if_ds_edm_entity_type,
+      lv_media_link              TYPE abap_bool,
+      lo_provider                TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity                  TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor               TYPE REF TO /iwcor/if_ds_proc_entity_set,
+      lt_key                     TYPE string_table,
+      lv_location                TYPE string,
+      lv_canonical_uri           TYPE string,
+      lv_service_root            TYPE string,
+      lv_operation               TYPE /iwcor/if_ds_svc_proc=>operation,
+      ld_content_reference       TYPE REF TO /iwcor/if_ds_cntxt=>content_reference_s,
+      ld_content_references      TYPE REF TO /iwcor/if_ds_cntxt=>content_reference_t,
+      lo_target_entity_set       TYPE REF TO /iwcor/if_ds_edm_entity_set,
+      ld_navigation_path_segment TYPE REF TO /iwcor/if_ds_uri=>navigation_path_segment_s,
+      lo_service                 TYPE REF TO /iwcor/if_ds_svc,
+      lv_header_content_type     TYPE string,
+      lt_query_parameter         TYPE tihttpnvp,
+      lv_query_parameter         TYPE ihttpnvp,
+      lv_format                  TYPE string,
+      lv_content_type            TYPE string,
+      lt_supported_format        TYPE /iwcor/if_ds_svc_proc=>format_t,
+      lt_supported_content_type  TYPE /iwcor/if_ds_svc_proc=>format_t,
+      lv_is_batch_call           TYPE boolean.
+
+    init_inlinecount io_uri lv_inlinecount.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    lo_processor = mo_service->get_entity_set_processor( ).
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " init supported formats
+        mo_service->get_supported_formats(
+          EXPORTING
+            iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_entity_set
+          IMPORTING
+            et_format = lt_supported_format ).
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_ENTITY_SET~READ'. "#EC NOTEXT
+        IF io_uri->navigation_path IS INITIAL.
+          lo_provider = lo_processor->read(
+               io_entity_set      = lo_entity_set
+               is_function_import_info = ls_function_import_info
+               it_key             = io_uri->key_predicates
+               it_expand          = io_uri->expand
+               it_select          = io_uri->select
+               io_filter          = io_uri->filter
+               io_orderby         = io_uri->orderby
+               iv_skip            = io_uri->skip
+               iv_top             = io_uri->top
+               iv_skiptoken       = io_uri->skiptoken
+               iv_inlinecount     = lv_inlinecount
+               iv_for             = lv_operation
+               iv_format          = lv_format ).
+        ELSE.
+          lo_provider = lo_processor->read(
+                io_entity_set      = lo_entity_set
+                is_function_import_info = ls_function_import_info
+                it_key             = io_uri->key_predicates
+                it_navigation_path = io_uri->navigation_path
+                it_expand          = io_uri->expand
+                it_select          = io_uri->select
+                io_filter          = io_uri->filter
+                io_orderby         = io_uri->orderby
+                iv_skip            = io_uri->skip
+                iv_top             = io_uri->top
+                iv_skiptoken       = io_uri->skiptoken
+                iv_inlinecount     = lv_inlinecount
+                iv_for             = lv_operation
+                iv_format          = lv_format ).
+        ENDIF.
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          lv_location = lo_provider->get_header( EXPORTING iv_name  = 'location' ).
+          IF lv_format = 'pdf' AND lv_location IS NOT INITIAL .
+            RAISE EXCEPTION TYPE /iwcor/cx_ds_moved_permanently EXPORTING location = lv_location.
+          ELSE.
+            io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+          ENDIF.
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_post.
+
+        " get first navigation path segment
+        ld_navigation_path_segment = get_navigation_path_segment( io_uri->navigation_path ).
+
+        " target entity set
+        IF ld_navigation_path_segment IS BOUND.
+          lo_target_entity_set = lo_entity_set->get_related_entity_set( ld_navigation_path_segment->navigation_property ).
+        ELSE.
+          lo_target_entity_set = lo_entity_set.
+        ENDIF.
+
+        " system query option are not allowed
+        IF io_uri->expand IS NOT INITIAL OR
+           io_uri->select IS NOT INITIAL OR
+           io_uri->filter IS BOUND OR
+           io_uri->orderby IS BOUND OR
+           io_uri->skip IS NOT INITIAL OR
+           io_uri->top IS NOT INITIAL OR
+           io_uri->skiptoken IS NOT INITIAL OR
+           io_uri->inlinecount IS NOT INITIAL OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " init supported formats
+        mo_service->get_supported_formats(
+          EXPORTING
+            iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_entity
+          IMPORTING
+            et_format = lt_supported_format ).
+
+        " init supported content types
+        lo_entity_type = lo_target_entity_set->get_entity_type( ).
+        lv_media_link = lo_entity_type->has_stream( ).
+        IF lv_media_link = abap_true.
+          mo_service->get_supported_formats(
+            EXPORTING
+              iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_entity_media
+            IMPORTING
+              et_format = lt_supported_content_type ).
+          " virus scanning only for media link entries
+          lo_service = mo_context->get_service( ).
+          set_virus_scan_profile( io_service = lo_service io_entity = io_request_entity ).
+        ELSE.
+          lt_supported_content_type = lt_supported_format.
+
+          " validate content type
+          lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+          validate_content_type(
+            it_supported_format = lt_supported_content_type
+            iv_content_type = lv_header_content_type ).
+        ENDIF.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_ENTITY_SET~CREATE_ENTITY'. "#EC NOTEXT
+        IF ld_navigation_path_segment IS BOUND.
+          lo_processor->create_entity(
+            EXPORTING
+              io_request_entity  = io_request_entity
+              io_entity_set      = lo_entity_set
+              it_key             = io_uri->key_predicates
+              io_navigation_property = ld_navigation_path_segment->navigation_property
+              iv_format          = lv_format
+            IMPORTING
+              eo_provider = lo_provider
+              et_key      = lt_key
+              ev_is_batch_call = lv_is_batch_call ).
+        ELSE.
+          lo_processor->create_entity(
+            EXPORTING
+              io_request_entity  = io_request_entity
+              io_entity_set      = lo_entity_set
+              iv_format          = lv_format
+            IMPORTING
+              eo_provider = lo_provider
+              et_key      = lt_key
+              ev_is_batch_call = lv_is_batch_call ).
+        ENDIF.
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lv_service_root = mo_context->get_service_root_absolute( ).
+          lv_canonical_uri = get_entity_canonical_uri( io_entity_set = lo_target_entity_set it_key = lt_key ).
+          CONCATENATE lv_service_root lv_canonical_uri INTO lv_location.
+          IF lv_is_batch_call IS INITIAL.
+            io_response->set_header_field( iv_name = if_http_header_fields=>location
+                                           iv_value = lv_location ).
+          ENDIF.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_created ).
+
+          " update content references for batch processing
+          ld_content_references ?= mo_context->get_content_references( ).
+          IF ld_content_references IS BOUND.
+            READ TABLE ld_content_references->* WITH TABLE KEY entity = io_request_entity REFERENCE INTO ld_content_reference.
+            IF sy-subrc = 0.
+              ld_content_reference->uri = lv_canonical_uri.
+            ENDIF.
+          ENDIF.
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+  ENDMETHOD.
+
+
+  METHOD process_entity_set_count.
+    DATA:
+      lv_handle       TYPE i,
+      lo_entity       TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor    TYPE REF TO /iwcor/if_ds_proc_entity_set,
+      lv_count        TYPE i,
+      lv_count_string TYPE string.
+
+    init_entity_set_func_import /iwcor/if_rest_request=>gc_method_get io_uri lo_entity_set ls_function_import_info.
+
+    lo_processor = mo_service->get_entity_set_processor( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_set~count'. "#EC NOTEXT
+    lv_count = lo_processor->count(
+          io_entity_set      = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key             = io_uri->key_predicates
+          it_navigation_path = io_uri->navigation_path
+          io_filter          = io_uri->filter
+          iv_skip            = io_uri->skip
+          iv_top             = io_uri->top ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    lo_entity = io_response->create_entity( ).
+    lv_count_string = lv_count.
+    CONDENSE lv_count_string.
+    lo_entity->set_string_data( lv_count_string ).
+    lo_entity->set_content_type( /iwcor/if_rest_media_type=>gc_text_plain ).
+    io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+
+  ENDMETHOD.
+
+
+  METHOD process_function_import.
+    DATA:
+      lv_handle             TYPE i,
+      lv_http_method        TYPE string,
+      lo_return_type        TYPE REF TO /iwcor/if_ds_edm_typed,
+      lo_type               TYPE REF TO /iwcor/if_ds_edm_type,
+      lv_processor_type     TYPE /iwcor/if_ds_svc_proc=>proc_type,
+      lo_provider           TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity             TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor          TYPE REF TO /iwcor/if_ds_proc_func_import,
+      lv_key_value_default  TYPE string,
+      lt_property           TYPE /iwcor/if_ds_edm_entity_type=>key_property_t,
+      lo_property           TYPE REF TO /iwcor/if_ds_edm_property,
+      lo_simple_type        TYPE REF TO /iwcor/if_ds_edm_simple_type,
+      lo_entity_type        TYPE REF TO /iwcor/if_ds_edm_entity_type,
+      lv_canonical_uri      TYPE string,
+      lv_service_root       TYPE string,
+      lT_KEY                TYPE string_table,
+      ld_content_reference  TYPE REF TO /iwcor/if_ds_cntxt=>content_reference_s,
+      ld_content_references TYPE REF TO /iwcor/if_ds_cntxt=>content_reference_t,
+      lv_is_batch_call      TYPE boolean,
+      lv_location           TYPE string.
+
+    lo_return_type = io_uri->function_import->get_return_type( ).
+    lo_type = lo_return_type->get_type( ).
+    IF lo_type->kind = /iwcor/if_ds_edm_type=>kind_entity.
+      ASSERT lo_return_type->get_multiplicity( ) <> /iwcor/if_ds_edm=>gc_multiplicity_many.
+      lv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_func_import_ent.
+    ELSE.
+      lv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_func_import.
+    ENDIF.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service lv_processor_type.
+
+    lv_http_method = io_uri->function_import->get_http_method( ).
+    IF lv_http_method = iv_http_method OR
+     ( lv_http_method IS INITIAL AND iv_http_method = /iwcor/if_rest_request=>gc_method_get ).
+
+      lo_processor = mo_service->get_func_import_processor( ).
+
+      " negotiate content type
+      negotiate_content_type(
+        EXPORTING
+          it_supported_format = lt_supported_format
+          iv_header_accept    = mv_header_accept
+          iv_format           = io_uri->format
+        IMPORTING
+          ev_format          = lv_format
+          ev_content_type    = lv_content_type ).
+
+      " call request processor
+      start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_func_import~execute'. "#EC NOTEXT
+      lo_provider =  lo_processor->execute(
+         EXPORTING
+         io_function_import = io_uri->function_import
+         it_parameter_value = io_uri->function_import_parameter
+         iv_format          = lv_format
+         IMPORTING
+         ev_is_batch_call   = lv_is_batch_call ).
+      stop_runtime_measurement mo_context lv_handle.
+
+      " handle response
+      IF lo_provider IS BOUND.
+        IF io_request_entity IS BOUND
+          AND lo_type->kind = /iwcor/if_ds_edm_type=>kind_entity.
+          DATA(lo_target_entityset) = io_uri->function_import->get_entity_set( ).
+          IF lo_target_entityset IS BOUND.
+            lo_entity_type = lo_target_entityset->get_entity_type( ).
+            lo_entity_type->get_key_properties( IMPORTING et_key_property = lt_property ).
+            LOOP AT lt_property INTO lo_property.
+              lo_simple_type ?= lo_property->get_type( ).
+              lv_key_value_default = lo_simple_type->default.
+              INSERT lv_key_value_default INTO TABLE lt_key.
+            ENDLOOP.
+
+            lv_service_root = mo_context->get_service_root_absolute( ).
+            lv_canonical_uri = get_entity_canonical_uri( io_entity_set = lo_target_entityset it_key = lt_key ).
+            CONCATENATE lv_service_root lv_canonical_uri INTO lv_location.
+            IF lv_is_batch_call IS INITIAL.
+            io_response->set_header_field( iv_name = if_http_header_fields=>location
+                                           iv_value = lv_location ).
+            ENDIF.
+            " update content references for batch processing
+            ld_content_references ?= mo_context->get_content_references( ).
+            IF ld_content_references IS BOUND.
+              READ TABLE ld_content_references->* WITH TABLE KEY entity = io_request_entity REFERENCE INTO ld_content_reference.
+              IF sy-subrc = 0.
+                ld_content_reference->uri = lv_canonical_uri.
+              ENDIF.
+            ENDIF.
+          ENDIF.
+        ENDIF.
+        lo_entity = io_response->create_entity( ).
+        write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+      ELSE.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+      ENDIF.
+
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD process_function_import_value.
+    DATA:
+      lv_handle      TYPE i,
+      lv_http_method TYPE string,
+      lo_return_type TYPE REF TO /iwcor/if_ds_edm_typed,
+      lo_type        TYPE REF TO /iwcor/if_ds_edm_simple_type,
+      lo_provider    TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity      TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor   TYPE REF TO /iwcor/if_ds_proc_func_imp_val.
+    DATA:
+      lv_format           TYPE string,
+      lv_content_type     TYPE string,
+      ls_supported_format TYPE /iwcor/if_ds_svc_proc=>format_s,
+      lt_supported_format TYPE /iwcor/if_ds_svc_proc=>format_t.
+
+    " get property type
+    lo_return_type = io_uri->function_import->get_return_type( ).
+    lo_type ?= lo_return_type->get_type( ).
+    IF lo_type->id = /iwcor/if_ds_edm_simple_type=>gc_type_id_edm_binary.
+      mo_service->get_supported_formats(
+        EXPORTING
+          iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_func_import_value
+        IMPORTING
+          et_format = lt_supported_format ).
+    ELSE.
+      ls_supported_format-format = /iwcor/if_rest_media_type=>gc_text_plain.
+      ls_supported_format-content_type = /iwcor/if_rest_media_type=>gc_text_plain.
+      APPEND ls_supported_format TO lt_supported_format.
+    ENDIF.
+
+    lv_http_method = io_uri->function_import->get_http_method( ).
+    IF lv_http_method = iv_http_method OR
+     ( lv_http_method IS INITIAL AND iv_http_method = /iwcor/if_rest_request=>gc_method_get ).
+
+      lo_processor = mo_service->get_func_imp_value_processor( ).
+
+      " negotiate content type
+      negotiate_content_type(
+        EXPORTING
+          it_supported_format = lt_supported_format
+          iv_header_accept    = mv_header_accept
+          iv_format           = io_uri->format
+        IMPORTING
+          ev_format          = lv_format
+          ev_content_type    = lv_content_type ).
+
+      " call request processor
+      start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_func_imp_val~execute'. "#EC NOTEXT
+      IF lo_type->id = /iwcor/if_ds_edm_simple_type=>gc_type_id_edm_binary.
+        lo_provider =  lo_processor->execute(
+           io_function_import = io_uri->function_import
+           it_parameter_value = io_uri->function_import_parameter
+           iv_format          = lv_format ).
+      ELSE.
+        lo_provider =  lo_processor->execute(
+           io_function_import = io_uri->function_import
+           it_parameter_value = io_uri->function_import_parameter ).
+      ENDIF.
+      stop_runtime_measurement mo_context lv_handle.
+
+      " handle response
+      IF lo_provider IS BOUND.
+        lo_entity = io_response->create_entity( ).
+        write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+      ELSE.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+      ENDIF.
+
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD process_link.
+    DATA:
+      lv_handle                  TYPE i,
+      lo_provider                TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity                  TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor               TYPE REF TO /iwcor/if_ds_proc_entity_link,
+      lv_operation               TYPE /iwcor/if_ds_svc_proc=>operation,
+      ld_navigation_path_segment TYPE REF TO /iwcor/if_ds_uri=>navigation_path_segment_s,
+      lv_header_content_type     TYPE string.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service /iwcor/if_ds_svc_proc=>gc_proc_type_entity_link.
+
+    lo_processor = mo_service->get_link_processor( ).
+
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_link~read'. "#EC NOTEXT
+        lo_provider = lo_processor->read(
+          io_entity_set      = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key             = io_uri->key_predicates
+          it_navigation_path = io_uri->navigation_path
+          iv_for             = lv_operation
+          iv_format          = lv_format ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_put OR
+           /iwcor/if_rest_request=>gc_method_merge OR
+           /iwcor/if_rest_request=>gc_method_patch.
+
+        " get first navigation path segment
+        ld_navigation_path_segment = get_navigation_path_segment( io_uri->navigation_path ).
+
+        " navigation path with key predicate is not supported for this request type
+        IF ld_navigation_path_segment->key_predicates IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+        ENDIF.
+
+        " system query options are not allowed
+        IF io_uri->expand IS NOT INITIAL OR
+           io_uri->select IS NOT INITIAL OR
+           io_uri->filter IS BOUND OR
+           io_uri->orderby IS BOUND OR
+           io_uri->skip IS NOT INITIAL OR
+           io_uri->top IS NOT INITIAL OR
+           io_uri->skiptoken IS NOT INITIAL OR
+           io_uri->inlinecount IS NOT INITIAL OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " validate content type
+        lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+        validate_content_type(
+          it_supported_format = lt_supported_format
+          iv_content_type = lv_header_content_type ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_link~update'. "#EC NOTEXT
+        lo_processor->update(
+          io_request_entity          = io_request_entity
+          io_entity_set              = lo_entity_set
+          it_key                     = io_uri->key_predicates
+          io_navigation_property     = ld_navigation_path_segment->navigation_property ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+
+      WHEN /iwcor/if_rest_request=>gc_method_delete.
+
+        " get first navigation path segment
+        ld_navigation_path_segment = get_navigation_path_segment( io_uri->navigation_path ).
+
+        " system query options are not allowed
+        IF io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_link~delete'. "#EC NOTEXT
+        lo_processor->delete(
+           io_entity_set          = lo_entity_set
+           it_key                 = io_uri->key_predicates
+           is_navigation_path_segment = ld_navigation_path_segment->* ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+  ENDMETHOD.
+
+
+  METHOD process_links.
+    DATA:
+      lv_handle                  TYPE i,
+      lo_provider                TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity                  TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor               TYPE REF TO /iwcor/if_ds_proc_entity_links,
+      lv_operation               TYPE /iwcor/if_ds_svc_proc=>operation,
+      ld_navigation_path_segment TYPE REF TO /iwcor/if_ds_uri=>navigation_path_segment_s.
+    DATA:
+      lv_format              TYPE string,
+      lv_content_type        TYPE string,
+      lt_supported_format    TYPE /iwcor/if_ds_svc_proc=>format_t,
+      lv_header_content_type TYPE string.
+
+    init_inlinecount io_uri lv_inlinecount.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    lo_processor = mo_service->get_links_processor( ).
+
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " init supported formats
+        mo_service->get_supported_formats(
+          EXPORTING
+            iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_entity_links
+          IMPORTING
+            et_format = lt_supported_format ).
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_links~read'. "#EC NOTEXT
+        lo_provider = lo_processor->read(
+          io_entity_set      = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key             = io_uri->key_predicates
+          it_navigation_path = io_uri->navigation_path
+          io_filter          = io_uri->filter
+          iv_skip            = io_uri->skip
+          iv_top             = io_uri->top
+          iv_skiptoken       = io_uri->skiptoken
+          iv_inlinecount     = lv_inlinecount
+          iv_for             = lv_operation
+          iv_format          = lv_format ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_post.
+
+        " get first navigation path segment
+        ld_navigation_path_segment = get_navigation_path_segment( io_uri->navigation_path ).
+
+        " system query option are not allowed
+        IF io_uri->filter IS BOUND OR
+           io_uri->skip IS NOT INITIAL OR
+           io_uri->top IS NOT INITIAL OR
+           io_uri->skiptoken IS NOT INITIAL OR
+           io_uri->inlinecount IS NOT INITIAL OR
+           io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " init supported formats
+        mo_service->get_supported_formats(
+          EXPORTING
+            iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_entity_link
+          IMPORTING
+            et_format = lt_supported_format ).
+
+        " validate content type
+        lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+        validate_content_type(
+          it_supported_format = lt_supported_format
+          iv_content_type = lv_header_content_type ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_links~create_link'. "#EC NOTEXT
+        lo_processor->create_link(
+          io_request_entity      = io_request_entity
+          io_entity_set          = lo_entity_set
+          it_key                 = io_uri->key_predicates
+          io_navigation_property = ld_navigation_path_segment->navigation_property ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+
+
+
+  ENDMETHOD.
+
+
+  METHOD process_links_count.
+    DATA:
+      lv_handle       TYPE i,
+      lo_entity       TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor    TYPE REF TO /iwcor/if_ds_proc_entity_links,
+      lv_count        TYPE i,
+      lv_count_string TYPE string.
+
+    init_entity_set_func_import /iwcor/if_rest_request=>gc_method_get io_uri lo_entity_set ls_function_import_info.
+
+    lo_processor = mo_service->get_links_processor( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_links~count'. "#EC NOTEXT
+    lv_count = lo_processor->count(
+      io_entity_set           = lo_entity_set
+      is_function_import_info = ls_function_import_info
+      it_key                  = io_uri->key_predicates
+      it_navigation_path      = io_uri->navigation_path
+      io_filter               = io_uri->filter
+      iv_skip                 = io_uri->skip
+      iv_top                  = io_uri->top ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    lo_entity = io_response->create_entity( ).
+    lv_count_string = lv_count.
+    CONDENSE lv_count_string.
+    lo_entity->set_string_data( lv_count_string ).
+    lo_entity->set_content_type( /iwcor/if_rest_media_type=>gc_text_plain ).
+    io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+
+  ENDMETHOD.
+
+
+  METHOD process_link_exists.
+    DATA:
+      lv_handle    TYPE i,
+      lo_entity    TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor TYPE REF TO /iwcor/if_ds_proc_entity_link,
+      lv_exists    TYPE abap_bool.
+
+    init_entity_set_func_import /iwcor/if_rest_request=>gc_method_get io_uri lo_entity_set ls_function_import_info.
+
+    lo_processor = mo_service->get_link_processor( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_link~exists'. "#EC NOTEXT
+    lv_exists = lo_processor->exists(
+        io_entity_set           = lo_entity_set
+        is_function_import_info = ls_function_import_info
+        it_key                  = io_uri->key_predicates
+        it_navigation_path      = io_uri->navigation_path ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    IF lv_exists = abap_true.
+      lo_entity = io_response->create_entity( ).
+      lo_entity->set_string_data( '1' ).
+      lo_entity->set_content_type( /iwcor/if_rest_media_type=>gc_text_plain ).
+      io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_not_found.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD process_metadata.
+    DATA:
+      lv_handle           TYPE i,
+      lv_format           TYPE string,
+      lv_content_type     TYPE string,
+      lt_supported_format TYPE /iwcor/if_ds_svc_proc=>format_t,
+      lo_provider         TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity           TYPE REF TO /iwcor/if_rest_entity,
+      lv_operation        TYPE /iwcor/if_ds_svc_proc=>operation,
+      lo_processor        TYPE REF TO /iwcor/if_ds_proc_metadata.
+
+    mo_service->get_supported_formats(
+      EXPORTING
+        iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_metadata
+      IMPORTING
+        et_format = lt_supported_format ).
+
+    lo_processor = mo_service->get_metadata_processor( ).
+
+    " negotiate content type
+    negotiate_content_type(
+      EXPORTING
+        it_supported_format = lt_supported_format
+        iv_header_accept    = mv_header_accept
+      IMPORTING
+        ev_format          = lv_format
+        ev_content_type    = lv_content_type ).
+
+    " conditional operation
+    lv_operation = get_conditional_operation( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_metadata~read'. "#EC NOTEXT
+    lo_provider = lo_processor->read( iv_for = lv_operation ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    IF lo_provider IS BOUND.
+      lo_entity = io_response->create_entity( ).
+      write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+      io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD process_property_value.
+    DATA:
+      lv_handle              TYPE i,
+      lv_lines               TYPE i,
+      lo_property            TYPE REF TO /iwcor/if_ds_edm_property,
+      lo_type                TYPE REF TO /iwcor/if_ds_edm_simple_type,
+      lt_header_field        TYPE tihttpnvp,
+      lo_provider            TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity              TYPE REF TO /iwcor/if_rest_entity,
+      lv_operation           TYPE /iwcor/if_ds_svc_proc=>operation,
+      lo_processor           TYPE REF TO /iwcor/if_ds_proc_entity_vprop,
+
+      lv_format              TYPE string,
+      lv_content_type        TYPE string,
+      ls_supported_format    TYPE /iwcor/if_ds_svc_proc=>format_s,
+      lt_supported_format    TYPE /iwcor/if_ds_svc_proc=>format_t,
+
+      lo_end_entity_set      TYPE REF TO /iwcor/if_ds_edm_entity_set,
+      lo_entity_type         TYPE REF TO /iwcor/if_ds_edm_entity_type,
+      lt_key_properties      TYPE /iwcor/if_ds_edm_entity_type=>key_property_t,
+
+      lv_header_content_type TYPE string,
+      lo_service             TYPE REF TO /iwcor/if_ds_svc.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+
+    " get property type
+    lv_lines = lines( io_uri->property_path ).
+    READ TABLE io_uri->property_path INDEX lv_lines INTO lo_property.
+    lo_type ?= lo_property->get_type( ).
+    IF lo_type->id = /iwcor/if_ds_edm_simple_type=>gc_type_id_edm_binary.
+      mo_service->get_supported_formats(
+        EXPORTING
+          iv_processor_type = /iwcor/if_ds_svc_proc=>gc_proc_type_entity_vprop
+        IMPORTING
+          et_format = lt_supported_format ).
+    ELSE.
+      ls_supported_format-format = /iwcor/if_rest_media_type=>gc_text_plain.
+      ls_supported_format-content_type = /iwcor/if_rest_media_type=>gc_text_plain.
+      APPEND ls_supported_format TO lt_supported_format.
+    ENDIF.
+
+    lo_processor = mo_service->get_property_value_processor( ).
+
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_vprop~read'. "#EC NOTEXT
+        IF lo_type->id = /iwcor/if_ds_edm_simple_type=>gc_type_id_edm_binary.
+          lo_provider = lo_processor->read(
+            io_entity_set      = lo_entity_set
+            is_function_import_info = ls_function_import_info
+            it_key             = io_uri->key_predicates
+            it_property_path   = io_uri->property_path
+            it_navigation_path = io_uri->navigation_path
+            iv_for             = lv_operation
+            iv_format          = lv_format ).
+        ELSE.
+          lo_provider = lo_processor->read(
+            io_entity_set      = lo_entity_set
+            is_function_import_info = ls_function_import_info
+            it_key             = io_uri->key_predicates
+            it_property_path   = io_uri->property_path
+            it_navigation_path = io_uri->navigation_path
+            iv_for             = lv_operation ).
+        ENDIF.
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_not_found.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_put OR
+           /iwcor/if_rest_request=>gc_method_merge OR
+           /iwcor/if_rest_request=>gc_method_patch.
+
+        " navigation path is not supported for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " validate content type
+        lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+        validate_content_type(
+          it_supported_format = lt_supported_format
+          iv_content_type = lv_header_content_type ).
+
+        " Check if property is key property.
+        lo_end_entity_set = /iwcor/cl_ds_uri_facade=>get_end_entity_set(
+                                io_entity_set      = io_uri->entity_set
+                                it_navigation_path = io_uri->navigation_path ).
+        lo_entity_type = lo_end_entity_set->get_entity_type( ).
+        lo_entity_type->get_key_properties( IMPORTING et_key_property = lt_key_properties ).
+        READ TABLE lt_key_properties WITH TABLE KEY table_line = lo_property
+            TRANSPORTING NO FIELDS.
+        IF sy-subrc IS INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed
+            EXPORTING
+              textid = /iwcor/cx_ds_methd_not_allowed=>/iwcor/cx_ds_methd_not_allowed.
+        ENDIF.
+
+        " virus scanning
+        IF lo_type->id = /iwcor/if_ds_edm_simple_type=>gc_type_id_edm_binary.
+          lo_service = mo_context->get_service( ).
+          set_virus_scan_profile( io_service = lo_service io_entity = io_request_entity ).
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_vprop~update'. "#EC NOTEXT
+        lo_processor->update(
+          EXPORTING
+           io_request_entity  = io_request_entity
+           io_entity_set      = lo_entity_set
+           it_key             = io_uri->key_predicates
+           it_property_path   = io_uri->property_path
+          IMPORTING
+           et_header_field    = lt_header_field ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lt_header_field IS NOT INITIAL.
+          io_response->set_header_fields( lt_header_field ).
+        ENDIF.
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+
+      WHEN /iwcor/if_rest_request=>gc_method_delete.
+
+        " navigation path is not supported for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " Check if property is key property.
+        lo_end_entity_set = /iwcor/cl_ds_uri_facade=>get_end_entity_set(
+                                io_entity_set      = io_uri->entity_set
+                                it_navigation_path = io_uri->navigation_path ).
+        lo_entity_type = lo_end_entity_set->get_entity_type( ).
+        lo_entity_type->get_key_properties( IMPORTING et_key_property = lt_key_properties ).
+        READ TABLE lt_key_properties WITH TABLE KEY table_line = lo_property
+            TRANSPORTING NO FIELDS.
+        IF sy-subrc IS INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+        ENDIF.
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_vprop~delete'. "#EC NOTEXT
+        lo_processor->delete(
+           io_entity_set      = lo_entity_set
+           it_key             = io_uri->key_predicates
+           it_property_path   = io_uri->property_path ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD process_service.
+    DATA:
+      lv_handle    TYPE i,
+      lo_provider  TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity    TYPE REF TO /iwcor/if_rest_entity,
+      lv_operation TYPE /iwcor/if_ds_svc_proc=>operation,
+      lo_processor TYPE REF TO /iwcor/if_ds_proc_service.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service /iwcor/if_ds_svc_proc=>gc_proc_type_service.
+
+    " negotiate content type
+    negotiate_content_type(
+      EXPORTING
+        it_supported_format = lt_supported_format
+        iv_header_accept    = mv_header_accept
+        iv_format           = io_uri->format
+      IMPORTING
+        ev_format          = lv_format
+        ev_content_type    = lv_content_type ).
+
+    lo_processor = mo_service->get_service_processor( ).
+
+    " conditional operation
+    lv_operation = get_conditional_operation( ).
+
+    " call request processor
+    start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/IF_DS_PROC_SERVICE~READ'. "#EC NOTEXT
+    lo_provider = lo_processor->read(
+      iv_format = lv_format
+      iv_for    = lv_operation ).
+    stop_runtime_measurement mo_context lv_handle.
+
+    " handle response
+    IF lo_provider IS BOUND.
+      lo_entity = io_response->create_entity( ).
+      write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+      io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+    ELSE.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD process_simple_property.
+    DATA:
+      lv_handle              TYPE i,
+      lt_header_field        TYPE tihttpnvp,
+      lo_provider            TYPE REF TO /iwcor/if_rest_entity_provider,
+      lo_entity              TYPE REF TO /iwcor/if_rest_entity,
+      lo_processor           TYPE REF TO /iwcor/if_ds_proc_entity_sprop,
+      lv_operation           TYPE /iwcor/if_ds_svc_proc=>operation,
+      "variables for key property check
+      lo_property            TYPE REF TO /iwcor/if_ds_edm_property,
+      lo_end_entity_set      TYPE REF TO /iwcor/if_ds_edm_entity_set,
+      lo_entity_type         TYPE REF TO /iwcor/if_ds_edm_entity_type,
+      lt_key                 TYPE string_table,
+      lv_name                TYPE string,
+      lv_header_content_type TYPE string.
+
+    init_entity_set_func_import iv_http_method io_uri lo_entity_set ls_function_import_info.
+
+    init_supported_formats lv_format lv_content_type lt_supported_format mo_service /iwcor/if_ds_svc_proc=>gc_proc_type_entity_sprop.
+
+    lo_processor = mo_service->get_simple_property_processor( ).
+
+    CASE iv_http_method.
+      WHEN /iwcor/if_rest_request=>gc_method_get.
+
+        " negotiate content type
+        negotiate_content_type(
+          EXPORTING
+            it_supported_format = lt_supported_format
+            iv_header_accept    = mv_header_accept
+            iv_format           = io_uri->format
+          IMPORTING
+            ev_format          = lv_format
+            ev_content_type    = lv_content_type ).
+
+        " conditional operation
+        lv_operation = get_conditional_operation( ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_sprop~read'. "#EC NOTEXT
+        lo_provider = lo_processor->read(
+          io_entity_set      = lo_entity_set
+          is_function_import_info = ls_function_import_info
+          it_key             = io_uri->key_predicates
+          it_property_path   = io_uri->property_path
+          it_navigation_path = io_uri->navigation_path
+          iv_for             = lv_operation
+          iv_format          = lv_format ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lo_provider IS BOUND.
+          lo_entity = io_response->create_entity( ).
+          write_to( io_provider = lo_provider io_entity = lo_entity iv_content_type = lv_content_type ).
+          io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_ok ).
+        ELSE.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_internal_error.
+        ENDIF.
+
+      WHEN /iwcor/if_rest_request=>gc_method_put OR
+           /iwcor/if_rest_request=>gc_method_merge OR
+           /iwcor/if_rest_request=>gc_method_patch.
+
+        IF io_uri->format IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_error
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_error=>invalid_system_query_option.
+        ENDIF.
+
+        " Check if property is key property.
+        lo_end_entity_set = /iwcor/cl_ds_uri_facade=>get_end_entity_set(
+                                io_entity_set      = io_uri->entity_set
+                                it_navigation_path = io_uri->navigation_path ).
+        lo_entity_type = lo_end_entity_set->get_entity_type( ).
+        lo_entity_type->get_key_property_names( IMPORTING et_key = lt_key ).
+        READ TABLE io_uri->property_path INDEX 1 INTO lo_property.
+        IF lo_property IS BOUND.
+          lv_name = lo_property->get_name( ).
+          READ TABLE lt_key WITH TABLE KEY table_line = lv_name
+              TRANSPORTING NO FIELDS.
+          IF sy-subrc IS INITIAL.
+            RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed
+              EXPORTING
+                textid = /iwcor/cx_ds_methd_not_allowed=>/iwcor/cx_ds_methd_not_allowed.
+          ENDIF.
+        ENDIF.
+
+        " navigation path is not supported for this request type
+        IF io_uri->navigation_path IS NOT INITIAL.
+          RAISE EXCEPTION TYPE /iwcor/cx_ds_proc_unsupported
+            EXPORTING
+              textid = /iwcor/cx_ds_proc_unsupported=>nav_path_unsupported.
+        ENDIF.
+
+        " validate content type
+        lv_header_content_type = io_request_entity->get_header_field( if_http_header_fields=>content_type ).
+        validate_content_type(
+          it_supported_format = lt_supported_format
+          iv_content_type = lv_header_content_type ).
+
+        " call request processor
+        start_runtime_measurement mo_context lv_handle lo_processor '/IWCOR/if_DS_proc_entity_sprop~update'. "#EC NOTEXT
+        lo_processor->update(
+          EXPORTING
+           io_request_entity  = io_request_entity
+           io_entity_set      = lo_entity_set
+           it_key             = io_uri->key_predicates
+           it_property_path   = io_uri->property_path
+          IMPORTING
+           et_header_field    = lt_header_field ).
+        stop_runtime_measurement mo_context lv_handle.
+
+        " handle response
+        IF lt_header_field IS NOT INITIAL.
+          io_response->set_header_fields( lt_header_field ).
+        ENDIF.
+        io_response->set_status( /iwcor/cl_rest_status_code=>gc_success_no_content ).
+
+      WHEN OTHERS.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_methd_not_allowed.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD set_virus_scan_profile.
+    DATA:
+      lo_accessor TYPE REF TO /iwcor/if_ds_edm_vsi_accessor,
+      lo_vsi      TYPE REF TO /iwcor/if_ds_vsi.
+
+    TRY.
+        lo_accessor ?= io_service->get_entity_data_model( ).
+      CATCH cx_sy_move_cast_error.                      "#EC NO_HANDLER
+    ENDTRY.
+    ASSERT ID /iwcor/sodata CONDITION lo_accessor IS BOUND.
+    lo_vsi = lo_accessor->get_vsi( ).
+    IF lo_vsi IS BOUND.
+      io_entity->set_virus_scan_profile( lo_vsi->profile ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD validate_batch_part_uri.
+    DATA lv_uri TYPE string.
+
+    lv_uri = cl_http_utility=>if_http_utility~normalize_url( iv_uri ).
+
+    IF lv_uri CS iv_service_root.
+      IF sy-fdpos = 0.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+  ENDMETHOD.
+
+
+  METHOD validate_content_type.
+    DATA:
+      lv_content_type TYPE string.
+
+    lv_content_type = iv_content_type.
+    TRANSLATE lv_content_type TO LOWER CASE.
+    CONDENSE lv_content_type NO-GAPS.
+    IF lv_content_type CS ';charset='.
+      REPLACE FIRST OCCURRENCE OF REGEX ';charset=[^;]+' IN lv_content_type WITH ``.
+    ENDIF.
+
+    IF lv_content_type IS INITIAL.
+      RAISE EXCEPTION TYPE /iwcor/cx_ds_bad_request.
+    ELSEIF it_supported_format IS NOT INITIAL.
+      READ TABLE it_supported_format WITH KEY content_type = lv_content_type TRANSPORTING NO FIELDS.
+      IF sy-subrc <> 0.
+        RAISE EXCEPTION TYPE /iwcor/cx_ds_unsupp_media_type.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD write_batch_response.
+    DATA:
+      lo_entity                 TYPE REF TO /iwcor/if_rest_mp_entity,
+      lo_multipart_entity       TYPE REF TO /iwcor/if_rest_mp_entity,
+      lo_single_entity          TYPE REF TO /iwcor/if_rest_entity,
+      lo_error_response         TYPE REF TO /iwcor/if_rest_response,
+      lo_http_response_provider TYPE REF TO /iwcor/cl_rest_http_resp_prov,
+      ld_batch                  TYPE REF TO /iwcor/if_ds_proc_batch=>batch_s,
+      ld_handler_parameter      TYPE REF TO /iwcor/if_ds_proc_batch=>handler_parameter_s,
+      lv_status                 TYPE i.
+
+
+    lo_entity ?= io_response->create_entity( iv_multipart = abap_true ).
+    lo_entity->set_header_field( iv_name = if_http_header_fields=>content_type iv_value = /iwcor/if_rest_media_type=>gc_multipart_mixed  ).
+    LOOP AT it_batch REFERENCE INTO ld_batch.
+      IF ld_batch->change_set IS BOUND.
+        CLEAR lo_error_response.
+        LOOP AT ld_batch->change_set->* REFERENCE INTO ld_handler_parameter.
+          lv_status = ld_handler_parameter->response->get_status( ).
+          IF lv_status BETWEEN 400 AND 599.
+            lo_error_response = ld_handler_parameter->response.
+            EXIT.
+          ENDIF.
+        ENDLOOP.
+        IF lo_error_response IS BOUND.
+          CREATE OBJECT lo_http_response_provider.
+          lo_http_response_provider->set_response( lo_error_response ).
+          lo_single_entity = lo_entity->create_entity( ).
+          lo_http_response_provider->write_to( lo_single_entity ).
+        ELSE.
+          lo_multipart_entity ?= lo_entity->create_entity( iv_multipart = abap_true ).
+          lo_multipart_entity->set_header_field( iv_name = if_http_header_fields=>content_type iv_value = /iwcor/if_rest_media_type=>gc_multipart_mixed  ).
+          LOOP AT ld_batch->change_set->* REFERENCE INTO ld_handler_parameter.
+            CREATE OBJECT lo_http_response_provider.
+            "Set Content-ID header in response, if available in request
+            write_content_id( id_handler_parameter      = ld_handler_parameter
+                              io_http_response_provider = lo_http_response_provider ).
+
+            lo_http_response_provider->set_response( ld_handler_parameter->response ).
+            lo_single_entity = lo_multipart_entity->create_entity( ).
+            lo_http_response_provider->write_to( lo_single_entity ).
+          ENDLOOP.
+        ENDIF.
+      ELSEIF ld_batch->query_operation IS BOUND.
+        CREATE OBJECT lo_http_response_provider.
+        lo_http_response_provider->set_response( ld_batch->query_operation->response ).
+        lo_single_entity = lo_entity->create_entity( ).
+        "Set Content-ID header in response, if available in request
+        write_content_id( id_handler_parameter      = ld_batch->query_operation
+                          io_http_response_provider = lo_http_response_provider ).
+
+        lo_http_response_provider->write_to( lo_single_entity ).
+      ENDIF.
+    ENDLOOP.
+    io_response->set_status( iv_status = /iwcor/cl_rest_status_code=>gc_success_accepted iv_reason_phrase = if_http_status=>reason_202 ).
+  ENDMETHOD.
+
+
+  METHOD write_content_id.
+    DATA: lv_content_id          TYPE string,
+          ls_content_references  TYPE /iwcor/if_ds_cntxt=>content_reference_s,
+          lo_http_request_entity TYPE REF TO /iwcor/if_rest_entity,
+          ld_content_references  TYPE REF TO /iwcor/if_ds_cntxt=>content_reference_t.
+
+
+    lo_http_request_entity = id_handler_parameter->request->get_entity( ).
+    ld_content_references ?= id_handler_parameter->context->get_parameter_reference( /iwcor/if_ds_cntxt=>gc_param_content_references ).
+
+    IF ld_content_references IS BOUND.
+      READ TABLE ld_content_references->* WITH TABLE KEY entity = lo_http_request_entity INTO ls_content_references.
+      IF sy-subrc = 0.
+        CASE ls_content_references-content_id_location.
+          WHEN /iwcor/if_ds_cntxt=>gc_mimepart_header.
+            io_http_response_provider->set_entity_header( iv_name  = gc_content_id iv_value = ls_content_references-id ).
+          WHEN /iwcor/if_ds_cntxt=>gc_request_header.
+            "Set the Content-ID request header only, if Content-ID was not set from the application
+            lv_content_id = id_handler_parameter->response->get_header_field( iv_name = gc_content_id ).
+            IF lv_content_id IS INITIAL.
+              id_handler_parameter->response->set_header_field( iv_name  = gc_content_id iv_value = ls_content_references-id ).
+            ELSE.
+              id_handler_parameter->response->set_header_field( iv_name  = gc_content_id iv_value = lv_content_id ).
+            ENDIF.
+          WHEN /iwcor/if_ds_cntxt=>gc_request_and_mimepart_header.
+            io_http_response_provider->set_entity_header( iv_name  = gc_content_id iv_value = ls_content_references-id ).
+            "Set the Content-ID request header, set from the application is set; or from the request header
+            lv_content_id = id_handler_parameter->response->get_header_field( iv_name = gc_content_id ).
+            IF lv_content_id IS INITIAL.
+              lv_content_id = id_handler_parameter->request->get_header_field( iv_name = gc_content_id ).
+            ENDIF.
+            id_handler_parameter->response->set_header_field( iv_name  = gc_content_id iv_value = lv_content_id ).
+          WHEN OTHERS.
+            MESSAGE 'Unknown Content_ID_Location' TYPE 'X'. "#EC NOTEXT
+        ENDCASE.
+      ENDIF.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD write_to.
+    DATA:
+      lv_handle               TYPE i,
+      ld_conditional_info     TYPE REF TO /iwcor/if_ds_cntxt=>conditional_info_s,
+      lv_method               TYPE string,
+      lo_conditional_provider TYPE REF TO /iwcor/cl_ds_ep_conditional.
+    ld_conditional_info = mo_context->get_conditional_info( ).
+    IF ld_conditional_info IS BOUND.
+      lv_method = ld_conditional_info->request->get_method( ).
+      IF lv_method = 'GET' OR lv_method = 'HEAD'.
+        TRY.
+            " For conditional GET or HEAD requests set the incomplete flag
+            " in the conditional provider to avoid the usage of its response
+            lo_conditional_provider ?= io_provider.
+            ld_conditional_info->incomplete = abap_true.
+          CATCH cx_sy_move_cast_error.                  "#EC NO_HANDLER
+        ENDTRY.
+      ENDIF.
+    ENDIF.
+    IF iv_content_type IS NOT INITIAL.
+      io_provider->set_header( iv_name = if_http_header_fields=>content_type iv_value = iv_content_type ).
+    ENDIF.
+    start_runtime_measurement mo_context lv_handle io_provider 'WRITE_TO'. "#EC NOTEXT
+    io_provider->write_to( io_entity ).
+    stop_runtime_measurement mo_context lv_handle.
+  ENDMETHOD.
+ENDCLASS.

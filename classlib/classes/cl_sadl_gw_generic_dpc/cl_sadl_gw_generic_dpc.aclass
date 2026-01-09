@@ -1,0 +1,3067 @@
+CLASS cl_sadl_gw_generic_dpc DEFINITION
+  PUBLIC
+  INHERITING FROM /iwbep/cl_mgw_push_abs_data
+  ABSTRACT
+  CREATE PUBLIC
+
+  GLOBAL FRIENDS cl_sadl_aunit_friend
+                 cl_sadl_gw_dpc_exc_converter.
+
+  PUBLIC SECTION.
+    TYPES ty_entity_type_name TYPE /iwbep/if_mgw_med_odata_types=>ty_e_med_internal_name.
+
+    INTERFACES /iwbep/if_sb_gen_dpc_injection ALL METHODS FINAL .
+    INTERFACES if_sadl_gw_dpc .
+    INTERFACES if_sadl_gw_query_control .
+    INTERFACES if_sadl_gw_extension_control .
+    INTERFACES if_sadl_gw_transact_control .
+    INTERFACES if_sadl_gw_sadl_binding.
+
+    METHODS constructor IMPORTING io_context TYPE REF TO /iwbep/if_mgw_context OPTIONAL.
+
+    METHODS /iwbep/if_mgw_appl_srv_runtime~create_deep_entity     REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~create_entity          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~delete_entity          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_entity             REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_entityset          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~patch_entity           REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~update_entity          REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~execute_action         REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_expanded_entity    REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_expanded_entityset REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~changeset_begin        REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~changeset_process      REDEFINITION .
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_is_conditional_implemented REDEFINITION.
+    METHODS /iwbep/if_mgw_appl_srv_runtime~get_is_condi_imple_for_action  REDEFINITION.
+
+    ALIASES get_expanded_entityset FOR if_sadl_gw_dpc~get_expanded_entityset.
+    ALIASES get_expanded_entity FOR if_sadl_gw_dpc~get_expanded_entity.
+
+    "! For AUTs
+    METHODS get_function_import_for_action
+      IMPORTING iv_entity_name                 TYPE string
+                iv_action_name                 TYPE string
+      RETURNING VALUE(rv_function_import_name) TYPE string.
+
+    "! For trace
+    EVENTS on_read_entry_data        EXPORTING VALUE(ir_out_data)              TYPE REF TO data.
+    "! For trace
+    EVENTS on_set_supported_features EXPORTING VALUE(is_out_runtime_features)  TYPE /iwbep/if_mgw_appl_types=>ty_s_runtime_features.
+
+  PROTECTED SECTION.
+    DATA mo_model TYPE REF TO /iwbep/if_mgw_odata_re_model.
+    DATA mo_extension_api TYPE REF TO if_cfd_odata_sadl_integration.
+    DATA ms_runtime_features TYPE /iwbep/if_mgw_appl_types=>ty_s_runtime_features.
+
+    METHODS get_sadl_metadata EXPORTING ev_uuid      TYPE if_sadl_types=>ty_uuid
+                                        ev_timestamp TYPE if_sadl_types=>ty_timestamp
+                              RAISING   cx_sadl_static.
+    METHODS get_sadl_xml EXPORTING ev_sadl_xml TYPE string
+                         RAISING   cx_sadl_static.
+    METHODS get_model RETURNING VALUE(ro_model) TYPE REF TO /iwbep/if_mgw_odata_re_model
+                      RAISING   /iwbep/cx_mgw_tech_exception.
+    METHODS check_subscription_authority REDEFINITION .
+
+    METHODS get_mp  IMPORTING it_mds_set_type_map_for_flx TYPE if_sadl_gw_types_int=>tt_entity_set_type_map OPTIONAL
+                    RETURNING VALUE(ro_mp)                TYPE REF TO cl_bsa_sadl_mp
+                    RAISING   cx_sadl_static cx_sadl_contract_violation ##RELAX. " method used by CL_SADL_GW_GENERIC_MPC
+    METHODS get_message_mode IMPORTING it_header              TYPE tihttpnvp
+                             RETURNING VALUE(rv_message_mode) TYPE if_sadl_message_options=>ty_mode.
+
+    METHODS read_entry_data IMPORTING io_data_provider TYPE REF TO /iwbep/if_mgw_entry_provider "To be redefined in trace class
+                            EXPORTING es_data          TYPE any
+                            RAISING   /iwbep/cx_mgw_tech_exception .
+    METHODS _set_supported_features IMPORTING io_feature_provider TYPE REF TO object.
+
+    EVENTS readonly_elem_removed_from_req EXPORTING VALUE(element_name) TYPE string.
+
+  PRIVATE SECTION.
+    TYPES: BEGIN OF ty_action_type_info,
+             action_name          TYPE string,
+             function_import_name TYPE /iwbep/mgw_tech_name,
+             source_entity_name   TYPE string,
+             target_entity_name   TYPE string,
+             target_data_type     TYPE string,
+           END OF ty_action_type_info.
+    TYPES: BEGIN OF ty_batch_function,
+             metadata    TYPE ty_action_type_info,
+             source_data TYPE REF TO data,
+           END OF ty_batch_function.
+    TYPES tt_batch_functions TYPE STANDARD TABLE OF ty_batch_function WITH DEFAULT KEY.
+
+    TYPES tt_name_value_keys_multi_inst TYPE STANDARD TABLE OF /iwbep/t_mgw_tech_pairs WITH DEFAULT KEY.
+    TYPES tt_ref_to_data TYPE STANDARD TABLE OF REF TO data WITH DEFAULT KEY.
+
+    TYPES BEGIN OF ty_operation_create_index.
+    TYPES   operation_no TYPE i.
+    TYPES   create_index TYPE i.
+    TYPES   deep_create_index_to TYPE i.
+    TYPES END OF ty_operation_create_index.
+    TYPES tt_operation_create_index TYPE SORTED TABLE OF ty_operation_create_index WITH UNIQUE KEY operation_no.
+
+    METHODS get_sadl_api RETURNING VALUE(ro_sadl_api) TYPE REF TO if_sadl_entity_api
+                         RAISING   cx_sadl_static cx_sadl_contract_violation /iwbep/cx_mgw_tech_exception ##RELAX. " method used by CL_SADL_GW_GENERIC_MPC
+
+    DATA mo_mp TYPE REF TO cl_bsa_sadl_mp.
+    DATA mo_mdp TYPE REF TO if_sadl_metadata_provider.
+    DATA mo_sadl_api TYPE REF TO if_sadl_entity_api.
+    DATA mo_odata_runtime TYPE REF TO if_sadl_gw_odata_runtime.
+    DATA mo_entity_set_type_map TYPE REF TO cl_sadl_gw_dpc_set_type_map.
+    DATA mo_dbi TYPE REF TO if_sadl_dbi.
+    DATA mo_exception_converter TYPE REF TO cl_sadl_gw_dpc_exc_converter.
+    CLASS-DATA gv_message_read_access_id TYPE if_sadl_message_options=>ty_read_access_id.
+
+    METHODS _init RAISING cx_sadl_static cx_sadl_contract_violation /iwbep/cx_mgw_tech_exception.
+    METHODS _init_mp RAISING cx_sadl_static cx_sadl_contract_violation.
+
+    METHODS _read_data_after_deep_create IMPORTING iv_entity_name   TYPE string
+                                                   io_expand        TYPE REF TO /iwbep/if_mgw_odata_expand
+                                                   iv_message_mode  TYPE if_sadl_message_options=>ty_mode
+                                                   iv_is_privileged TYPE abap_bool
+                                         CHANGING  cs_data          TYPE data
+                                         RAISING   cx_sadl_static cx_sadl_contract_violation
+                                                   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception.
+    METHODS _create_map_for_unit_tests IMPORTING is_gw_entity_path TYPE if_sadl_gw_types_int=>ts_gw_entity_path.
+    METHODS _get_type_name  IMPORTING iv_entity_name      TYPE string
+                            RETURNING VALUE(rv_type_name) TYPE ty_entity_type_name.
+    METHODS _get_data_line_container IMPORTING iv_entity_set                 TYPE /iwbep/mgw_tech_name OPTIONAL
+                                               iv_entity_name                TYPE string OPTIONAL
+                                     RETURNING VALUE(rr_data_line_container) TYPE REF TO data
+                                     RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception.
+    METHODS _get_data_table_container IMPORTING iv_entity_set                  TYPE /iwbep/mgw_tech_name OPTIONAL
+                                                iv_entity_name                 TYPE string OPTIONAL
+                                      RETURNING VALUE(rr_data_table_container) TYPE REF TO data
+                                      RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception.
+    METHODS _get_deep_data_line_container IMPORTING iv_entity_set                  TYPE /iwbep/mgw_tech_name OPTIONAL
+                                                    iv_entity_name                 TYPE string OPTIONAL
+                                                    io_expand                      TYPE REF TO /iwbep/if_mgw_odata_expand OPTIONAL
+                                                    iv_with_create_value_ctrl_flds TYPE abap_bool OPTIONAL
+                                          RETURNING VALUE(rr_data_line_container)  TYPE REF TO data
+                                          RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception.
+    METHODS _get_deep_data_table_container IMPORTING "iv_entity_set                  TYPE /iwbep/mgw_tech_name OPTIONAL
+                                                     iv_entity_name                 TYPE string OPTIONAL
+                                                     io_expand                      TYPE REF TO /iwbep/if_mgw_odata_expand OPTIONAL
+                                           RETURNING VALUE(rr_data_table_container) TYPE REF TO data
+                                           RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception.
+    METHODS _get_entity_elements IMPORTING iv_entity_name TYPE string
+                                 EXPORTING et_elements    TYPE if_sadl_entity=>tt_elements
+                                 RAISING   cx_sadl_contract_violation.
+    METHODS _get_non_key_elements IMPORTING iv_entity_name TYPE string
+                                  EXPORTING et_elements    TYPE if_sadl_entity_transactional=>tt_element_names
+                                  RAISING   cx_sadl_contract_violation.
+    METHODS _get_key_values IMPORTING iv_entity_name       TYPE string
+                                      is_data_in           TYPE data
+                            RETURNING VALUE(rt_key_values) TYPE /iwbep/t_mgw_tech_pairs.
+    METHODS _get_action_key_values IMPORTING iv_for_entity               TYPE string
+                                             ir_from_data                TYPE REF TO data
+                                   RETURNING VALUE(rt_action_key_values) TYPE /iwbep/t_mgw_tech_pairs.
+
+    METHODS _get_transact_runtime IMPORTING iv_entity_name    TYPE string OPTIONAL
+                                  RETURNING VALUE(ro_runtime) TYPE REF TO if_sadl_entity_transactional
+                                  RAISING   cx_sadl_contract_violation.
+
+    METHODS _get_entity_set_request_detail IMPORTING io_tech_request_context     TYPE REF TO /iwbep/if_mgw_req_entityset
+                                           EXPORTING es_entity_path              TYPE if_sadl_gw_types_int=>ts_gw_entity_path
+                                                     ev_top                      TYPE string
+                                                     ev_skip                     TYPE i
+                                                     ev_has_count                TYPE abap_bool
+                                                     ev_has_inline_count         TYPE abap_bool
+                                                     et_order_by                 TYPE /iwbep/t_mgw_tech_order
+                                                     eo_filter                   TYPE REF TO /iwbep/if_mgw_req_filter
+                                                     eo_filter_tree              TYPE REF TO /iwbep/if_mgw_expr_node
+                                                     ev_search_string            TYPE string
+                                                     et_requested_with_mandatory TYPE stringtab
+                                                     eo_temporal_perspective     TYPE REF TO if_sadl_temporal_perspective
+                                                     ev_message_mode             TYPE if_sadl_message_options=>ty_mode
+                                           RAISING   cx_sadl_contract_violation /iwbep/cx_mgw_tech_exception /iwbep/cx_mgw_busi_exception.
+    METHODS _get_entity_request_detail  IMPORTING io_tech_request_context     TYPE REF TO /iwbep/if_mgw_req_entity
+                                        EXPORTING es_gw_entity_path           TYPE if_sadl_gw_types_int=>ts_gw_entity_path
+                                                  et_requested_with_mandatory TYPE stringtab
+                                                  eo_temporal_perspective     TYPE REF TO if_sadl_temporal_perspective
+                                                  ev_message_mode             TYPE if_sadl_message_options=>ty_mode
+                                        RAISING   /iwbep/cx_mgw_tech_exception /iwbep/cx_mgw_busi_exception.
+
+    METHODS _get_query_opts_eset_for_batch      IMPORTING iv_entity_name              TYPE string
+                                                          it_requested_with_mandatory TYPE stringtab
+                                                RETURNING VALUE(ro_query_options)     TYPE REF TO cl_sadl_gw_query_options
+                                                RAISING   cx_sadl_static cx_sadl_contract_violation
+                                                          /iwbep/cx_mgw_tech_exception /iwbep/cx_mgw_busi_exception ##RELAX.
+    METHODS _get_query_options_entity IMPORTING is_entity_path              TYPE if_sadl_gw_types_int=>ts_entity_path
+                                                it_requested_with_mandatory TYPE stringtab
+                                                io_temporal_perspective     TYPE REF TO if_sadl_temporal_perspective OPTIONAL
+                                                it_explicit_parameters      TYPE if_sadl_query_engine_types=>tt_entity_parameters
+                                                iv_message_mode             TYPE if_sadl_message_options=>ty_mode
+                                      RETURNING VALUE(ro_query_options)     TYPE REF TO cl_sadl_gw_query_options
+                                      RAISING   cx_sadl_static cx_sadl_contract_violation
+                                                /iwbep/cx_mgw_tech_exception /iwbep/cx_mgw_busi_exception.
+
+    METHODS _convert_path IMPORTING is_gw_entity_path      TYPE if_sadl_gw_types_int=>ts_gw_entity_path
+                          EXPORTING es_entity_path         TYPE if_sadl_gw_types_int=>ts_entity_path
+                                    et_explicit_parameters TYPE if_sadl_query_engine_types=>tt_entity_parameters
+                          RAISING   cx_sadl_static
+                                    cx_sadl_entity
+                                    cx_sadl_contract_violation.
+    METHODS _add_messages_to_header IMPORTING io_message_handler TYPE REF TO if_sadl_message_handler
+                                              iv_entity_name     TYPE string
+                                              it_key_values      TYPE /iwbep/t_mgw_tech_pairs OPTIONAL
+                                              io_message_target  TYPE REF TO if_sadl_gw_dpc_message_target OPTIONAL.
+    CLASS-METHODS _get_count IMPORTING iv_count        TYPE i
+                                       iv_top          TYPE string
+                                       iv_skip         TYPE i
+                             RETURNING VALUE(rv_count) TYPE string.
+    METHODS _prepare_update IMPORTING io_data_provider             TYPE REF TO /iwbep/if_mgw_entry_provider
+                                      io_tech_request_context      TYPE REF TO /iwbep/if_mgw_req_entity_u
+                            EXPORTING et_elements                  TYPE if_sadl_entity_transactional=>tt_element_names
+                                      et_key_values                TYPE /iwbep/t_mgw_tech_pairs
+                                      er_sadl_data                 TYPE REF TO data
+                                      ev_entity_name               TYPE string
+                                      es_precondition              TYPE if_sadl_changeset=>ty_precondition_on_instance
+                                      ev_strict_handling_requested TYPE abap_bool
+                            RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception
+                                      cx_sadl_static cx_sadl_contract_violation.
+
+    METHODS _prepare_create IMPORTING io_data_provider             TYPE REF TO /iwbep/if_mgw_entry_provider
+                                      io_tech_request_context      TYPE REF TO /iwbep/if_mgw_req_entity_c
+                            EXPORTING er_sadl_data                 TYPE REF TO data
+                                      ev_entity_name               TYPE string
+                                      ev_source_entity_name        TYPE string
+                                      ev_association_name          TYPE string
+                                      er_source_key                TYPE REF TO data
+                                      et_provided_elements         TYPE if_sadl_entity_transactional=>tt_element_names
+                                      ev_strict_handling_requested TYPE abap_bool
+                            RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception cx_sadl_static cx_sadl_contract_violation.
+    METHODS _get_creation_source_info IMPORTING io_tech_request_context TYPE REF TO /iwbep/if_mgw_req_entity_c
+                                      EXPORTING ev_source_entity_name   TYPE string
+                                                ev_association_name     TYPE string
+                                                er_source_key           TYPE REF TO data
+                                      RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception cx_sadl_static.
+    METHODS _prepare_deep_create IMPORTING io_tech_request_context      TYPE REF TO /iwbep/if_mgw_req_entity_c
+                                           io_data_provider             TYPE REF TO /iwbep/if_mgw_entry_provider
+                                           io_expand                    TYPE REF TO /iwbep/if_mgw_odata_expand
+                                           iv_content_id                TYPE string
+                                 EXPORTING et_create                    TYPE if_sadl_changeset=>tt_create
+                                           er_root_key                  TYPE REF TO data
+                                           er_data_container            TYPE REF TO data
+                                           ev_strict_handling_requested TYPE abap_bool
+                                 RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception cx_sadl_static cx_sadl_contract_violation.
+
+    METHODS preprocess_changeset IMPORTING it_changeset_request          TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request
+                                 EXPORTING et_update                     TYPE if_sadl_changeset=>tt_update
+                                           et_updated_instances_keys     TYPE tt_name_value_keys_multi_inst
+                                           et_create                     TYPE if_sadl_changeset=>tt_create
+                                           et_operation_create_index     TYPE tt_operation_create_index
+                                           et_deep_create_keys           TYPE tt_ref_to_data
+                                           et_deep_create_data_container TYPE tt_ref_to_data
+                                           et_delete                     TYPE if_sadl_changeset=>tt_delete
+                                           et_action                     TYPE if_sadl_changeset=>tt_action
+                                           et_functions                  TYPE tt_batch_functions
+                                           ev_strict_handling_requested  TYPE abap_bool
+                                 RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception
+                                           cx_sadl_contract_violation cx_sadl_static .
+
+    METHODS postprocess_changeset IMPORTING it_changeset_request          TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request
+                                            it_create                     TYPE if_sadl_changeset=>tt_create
+                                            it_operation_create_index     TYPE tt_operation_create_index
+                                            it_update                     TYPE if_sadl_changeset=>tt_update
+                                            it_updated_instances_keys     TYPE tt_name_value_keys_multi_inst
+                                            it_deep_create_keys           TYPE tt_ref_to_data
+                                            it_deep_create_data_container TYPE tt_ref_to_data
+                                            it_delete                     TYPE if_sadl_changeset=>tt_delete
+                                            it_action                     TYPE if_sadl_changeset=>tt_action
+                                            it_functions                  TYPE tt_batch_functions
+                                            io_sadl_message_handler       TYPE REF TO if_sadl_message_handler
+                                  CHANGING  ct_changeset_response         TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response
+                                  RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception
+                                            cx_sadl_contract_violation cx_sadl_static .
+    METHODS _postprocess_changeset_messags IMPORTING it_changeset_request    TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request
+                                                     it_changeset_response   TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response
+                                                     it_delete               TYPE if_sadl_changeset=>tt_delete
+                                                     it_functions            TYPE tt_batch_functions
+                                                     io_sadl_message_handler TYPE REF TO if_sadl_message_handler
+                                           RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception
+                                                     cx_sadl_contract_violation cx_sadl_static .
+
+    METHODS _collect_instances_frm_chngset IMPORTING it_changeset_request      TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request
+                                                     it_create                 TYPE if_sadl_changeset=>tt_create
+                                                     it_operation_create_index TYPE tt_operation_create_index
+                                                     it_update                 TYPE if_sadl_changeset=>tt_update
+                                                     it_deep_create_keys       TYPE tt_ref_to_data
+                                                     it_delete                 TYPE if_sadl_changeset=>tt_delete
+                                                     it_action                 TYPE if_sadl_changeset=>tt_action
+                                           EXPORTING et_touched_instances      TYPE cl_sadl_gw_dpc_messages=>tt_touched_keys.
+
+    METHODS _prepare_delete IMPORTING io_tech_request_context      TYPE REF TO /iwbep/if_mgw_req_entity_d
+                            EXPORTING er_sadl_key                  TYPE REF TO data
+                                      ev_entity_name               TYPE string
+                                      es_precondition              TYPE if_sadl_changeset=>ty_precondition_on_instance
+                                      ev_strict_handling_requested TYPE abap_bool
+                            RAISING   /iwbep/cx_mgw_busi_exception /iwbep/cx_mgw_tech_exception cx_sadl_static cx_sadl_contract_violation.
+    METHODS get_action_return_data_type IMPORTING is_function     TYPE ty_action_type_info
+                                        EXPORTING er_data         TYPE REF TO data
+                                                  ev_is_structure TYPE abap_bool
+                                        RAISING   /iwbep/cx_mgw_busi_exception
+                                                  /iwbep/cx_mgw_tech_exception
+                                                  cx_sadl_contract_violation
+                                                  cx_sadl_static .
+    METHODS _register_action_result4reread IMPORTING is_function     TYPE ty_action_type_info
+                                                     ir_return_data  TYPE REF TO data
+                                                     io_dpc_batch    TYPE REF TO cl_sadl_gw_dpc_batch
+                                                     iv_message_mode TYPE if_sadl_message_options=>ty_mode
+                                           RAISING   cx_sadl_contract_violation
+                                                     cx_sadl_static .
+    METHODS _add_action_ret_data_4_reread IMPORTING iv_is_structure TYPE abap_bool
+                                                    is_function     TYPE ty_action_type_info
+                                                    ir_data_in      TYPE REF TO data
+                                                    io_dpc_batch    TYPE REF TO cl_sadl_gw_dpc_batch
+                                                    iv_message_mode TYPE if_sadl_message_options=>ty_mode
+                                          RAISING   cx_sadl_static
+                                                    /iwbep/cx_mgw_tech_exception
+                                                    /iwbep/cx_mgw_busi_exception .
+    METHODS map_action_return_data_to_sadl IMPORTING iv_target_entity_name TYPE string
+                                                     iv_source_entity_name TYPE string
+                                                     iv_action_name        TYPE string
+                                                     i_ret_data            TYPE data
+                                                     iv_is_structure       TYPE abap_bool
+                                                     ir_data               TYPE REF TO data
+                                           RAISING   /iwbep/cx_mgw_busi_exception
+                                                     /iwbep/cx_mgw_tech_exception
+                                                     cx_sadl_contract_violation .
+
+    METHODS _prepare_execute_action IMPORTING io_tech_request_context      TYPE REF TO /iwbep/if_mgw_req_func_import
+                                    EXPORTING es_function                  TYPE ty_action_type_info
+                                              er_source_es_key_data        TYPE REF TO data
+                                              er_action_param              TYPE REF TO data
+                                              er_ret_data                  TYPE REF TO data
+                                              et_preconditions             TYPE if_sadl_changeset=>tt_preconditions_for_instances
+                                              ev_strict_handling_requested TYPE abap_bool
+                                    RAISING   /iwbep/cx_mgw_busi_exception
+                                              /iwbep/cx_mgw_tech_exception
+                                              cx_sadl_contract_violation
+                                              cx_sadl_static .
+    METHODS _get_entity_load IMPORTING "iv_entity_set  TYPE string OPTIONAL
+                                       iv_entity_name TYPE string OPTIONAL
+                             RETURNING VALUE(rr_load) TYPE REF TO if_sadl_load=>ty_entity_load
+                             RAISING   cx_sadl_static cx_sadl_contract_violation.
+
+    METHODS _postprocess_action IMPORTING is_function             TYPE cl_sadl_gw_generic_dpc=>ty_batch_function
+                                          ir_action_returning_par TYPE REF TO data
+                                          io_dpc_batch            TYPE REF TO cl_sadl_gw_dpc_batch
+                                          iv_message_mode         TYPE if_sadl_message_options=>ty_mode
+                                EXPORTING er_gw_action_ret_data   TYPE REF TO data
+                                RAISING   /iwbep/cx_mgw_busi_exception
+                                          /iwbep/cx_mgw_tech_exception
+                                          cx_sadl_contract_violation
+                                          cx_sadl_static .
+    METHODS _postprocess_action_messages IMPORTING is_function             TYPE cl_sadl_gw_generic_dpc=>ty_batch_function
+                                                   ir_gw_action_ret_data   TYPE REF TO data
+                                                   iv_is_single_operation  TYPE abap_bool OPTIONAL
+                                                   io_message_container    TYPE REF TO /iwbep/if_message_container
+                                                   iv_transition_msgs_only TYPE abap_bool
+                                         CHANGING  ct_sadl_messages        TYPE if_sadl_message_handler=>tt_messages
+                                         RAISING   /iwbep/cx_mgw_busi_exception
+                                                   /iwbep/cx_mgw_tech_exception
+                                                   cx_sadl_contract_violation
+                                                   cx_sadl_static .
+    METHODS _postprocess_deep_create_msgs IMPORTING ir_deep_data            TYPE REF TO data
+                                                    io_expand               TYPE /iwbep/if_mgw_appl_types=>ty_s_changeset_request-expand_node
+                                                    io_msg_container        TYPE /iwbep/if_mgw_appl_types=>ty_s_changeset_request-msg_container
+                                                    iv_entity_name          TYPE string
+                                                    io_message_target       TYPE REF TO if_sadl_gw_dpc_message_target OPTIONAL
+                                                    iv_transition_msgs_only TYPE abap_bool
+                                          CHANGING  ct_sadl_messages        TYPE if_sadl_message_handler=>tt_messages
+                                          RAISING   /iwbep/cx_mgw_busi_exception
+                                                    /iwbep/cx_mgw_tech_exception
+                                                    cx_sadl_contract_violation
+                                                    cx_sadl_entity_invalid_data
+                                                    cx_sadl_static .
+    METHODS _get_entity IMPORTING io_query_options       TYPE REF TO cl_sadl_gw_query_options
+                                  iv_suppress_exceptions TYPE abap_bool DEFAULT abap_false
+                        EXPORTING es_data                TYPE data
+                        RAISING   /iwbep/cx_mgw_busi_exception
+                                  cx_sadl_contract_violation
+                                  cx_sadl_static.
+    METHODS _get_expanded_entity IMPORTING is_entity_path              TYPE if_sadl_gw_types_int=>ts_entity_path
+                                           it_requested_with_mandatory TYPE stringtab
+                                           io_expand_node              TYPE REF TO /iwbep/if_mgw_odata_expand
+                                           iv_message_mode             TYPE if_sadl_message_options=>ty_mode OPTIONAL
+                                           iv_suppress_exceptions      TYPE abap_bool DEFAULT abap_false
+                                           ir_entity                   TYPE REF TO data
+                                           io_temporal_perspective     TYPE REF TO if_sadl_temporal_perspective OPTIONAL
+                                           it_explicit_parameters      TYPE if_sadl_query_engine_types=>tt_entity_parameters
+                                           iv_is_privileged            TYPE abap_bool
+                                 EXPORTING et_expanded_tech_clauses    TYPE string_table
+                                 RAISING   /iwbep/cx_mgw_busi_exception
+                                           /iwbep/cx_mgw_tech_exception
+                                           cx_sadl_contract_violation
+                                           cx_sadl_static.
+
+*   METHODS _propagate_expand_messages importing io_dpc_for_expand type ref to lcl_dpc_for_expand.
+    METHODS _does_entity_support_fetch IMPORTING "iv_entityset             TYPE /iwbep/mgw_tech_name OPTIONAL
+                                                 iv_entity_name           TYPE string OPTIONAL
+                                       RETURNING VALUE(rv_supports_fetch) TYPE abap_bool
+                                       RAISING   cx_sadl_contract_violation cx_sadl_static.
+    METHODS _raise_business_exception IMPORTING io_sadl_message_handler TYPE REF TO if_sadl_message_handler
+                                                iv_entitytype           TYPE /iwbep/mgw_tech_name OPTIONAL
+                                                iv_textid               TYPE scx_t100key OPTIONAL
+                                                iv_reason               TYPE if_sadl_changeset=>ty_failure_reason DEFAULT if_sadl_changeset=>co_failure_reason-non_specific
+                                                it_touched_instances    TYPE cl_sadl_gw_dpc_messages=>tt_touched_keys OPTIONAL
+                                      RAISING   /iwbep/cx_mgw_busi_exception
+                                                /iwbep/cx_mgw_tech_exception
+                                                cx_sadl_contract_violation
+                                                cx_sadl_static.
+    METHODS _check_no_cached_req_attempt IMPORTING io_tech_request_context TYPE REF TO /iwbep/if_mgw_req_entityset
+                                         RAISING   /iwbep/cx_mgw_tech_exception.
+    METHODS _get_mdp RETURNING VALUE(ro_mdp) TYPE REF TO if_sadl_metadata_provider
+                     RAISING   cx_sadl_contract_violation
+                               cx_sadl_static .
+    METHODS _init_dbi IMPORTING it_request_headers TYPE tihttpnvp
+                      RAISING   /iwbep/cx_mgw_tech_exception.
+    METHODS _fill_extended_result CHANGING cs_response TYPE /iwbep/if_mgw_appl_srv_runtime=>ty_s_mgw_response_context.
+    METHODS _get_entityset IMPORTING io_tech_request_context TYPE REF TO /iwbep/if_mgw_req_entityset
+                                     io_expand_level         TYPE REF TO cl_sadl_gw_expand_level OPTIONAL
+                           EXPORTING et_data                 TYPE data
+                                     es_response_context     TYPE /iwbep/if_mgw_appl_srv_runtime=>ty_s_mgw_response_context
+                                     eo_query_options        TYPE REF TO cl_sadl_gw_query_options
+                           RAISING   /iwbep/cx_mgw_busi_exception
+                                     /iwbep/cx_mgw_tech_exception .
+* Bulk read data after deep create in batch: Here we have no tech request context
+    METHODS _get_expanded_entityset_batch IMPORTING ir_entityset          TYPE REF TO data
+                                                    io_expand_node        TYPE REF TO /iwbep/if_mgw_odata_expand
+                                                    iv_entity_name        TYPE string
+                                                    iv_message_mode       TYPE if_sadl_message_options=>ty_mode
+                                                    io_condition_provider TYPE REF TO if_sadl_cond_provider_valueset
+                                                    iv_is_privileged      TYPE abap_bool
+                                          RAISING   /iwbep/cx_mgw_busi_exception
+                                                    /iwbep/cx_mgw_tech_exception
+                                                    cx_sadl_static.
+    METHODS _get_sadl_name_for_set IMPORTING iv_entity_set       TYPE /iwbep/mgw_tech_name
+                                   RETURNING VALUE(rv_sadl_name) TYPE string.
+    METHODS _get_set_for_sadl_name IMPORTING iv_sadl_name         TYPE string
+                                   RETURNING VALUE(rv_entity_set) TYPE /iwbep/mgw_tech_name ##RELAX.
+    METHODS _create_message_util RETURNING VALUE(ro_util) TYPE REF TO cl_sadl_gw_dpc_messages.
+    METHODS _get_change_state_element IMPORTING iv_entity_name                 TYPE string
+                                      EXPORTING ev_is_exposure                 TYPE abap_bool
+                                      RETURNING VALUE(rv_change_state_element) TYPE string.
+    METHODS _is_exposure_entity_with_bdef IMPORTING iv_entity_name                  TYPE if_sadl_load=>ty_odata_v2_action_mapping-entity_name
+                                          RETURNING VALUE(rv_is_exposure_with_bdef) TYPE abap_bool
+                                          RAISING   cx_sadl_contract_violation.
+    METHODS _refuse_get_4_param_entity_set IMPORTING iv_entity_set  TYPE /iwbep/mgw_tech_name OPTIONAL
+                                                     iv_entity_name TYPE string OPTIONAL.
+    METHODS _is_function IMPORTING io_tech_request_context TYPE REF TO /iwbep/if_mgw_req_func_import
+                         RETURNING VALUE(rv_is_function)   TYPE abap_bool.
+    METHODS _execute_function IMPORTING io_tech_request_context TYPE REF TO /iwbep/if_mgw_req_func_import
+                              EXPORTING er_data                 TYPE REF TO data
+                              RAISING   /iwbep/cx_mgw_busi_exception
+                                        /iwbep/cx_mgw_tech_exception.
+    METHODS _get_create_provided_elements IMPORTING io_tech_request_context     TYPE REF TO /iwbep/if_mgw_req_entity_c
+                                                    iv_entity_name              TYPE string
+                                          RETURNING VALUE(rt_provided_elements) TYPE if_sadl_entity_transactional=>tt_element_names
+                                          RAISING   /iwbep/cx_mgw_tech_exception
+                                                    cx_sadl_contract_violation
+                                                    cx_sadl_static .
+    METHODS _get_precondition IMPORTING iv_sadl_entity_name             TYPE string
+                                        is_gateway_conditions           TYPE /iwbep/if_mgw_appl_types=>ty_s_conditions
+                              RETURNING VALUE(rv_instance_precondition) TYPE if_sadl_changeset=>ty_precondition_on_instance.
+    METHODS is_precond_fallback_required IMPORTING for_sadl_entity          TYPE string
+                                         RETURNING VALUE(fallback_required) TYPE abap_bool
+                                         RAISING   cx_sadl_contract_violation.
+    METHODS _check_privileged_association IMPORTING io_request_context      TYPE REF TO /iwbep/if_mgw_req_entity_c
+                                          RETURNING VALUE(rv_is_privileged) TYPE abap_bool
+                                          RAISING   /iwbep/cx_mgw_busi_exception
+                                                    /iwbep/cx_mgw_tech_exception
+                                                    cx_sadl_static.
+    METHODS _forbid_hierarchy IMPORTING iv_entity_name TYPE string
+                              RAISING   cx_sadl_static cx_sadl_contract_violation.
+ENDCLASS.
+
+
+
+CLASS CL_SADL_GW_GENERIC_DPC IMPLEMENTATION.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~changeset_begin.
+    if_sadl_gw_dpc~begin_changeset( EXPORTING it_operation_info = it_operation_info
+                                    CHANGING  cv_defer_mode     = cv_defer_mode ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~changeset_process.
+    if_sadl_gw_dpc~process_changeset( EXPORTING it_changeset_request  = it_changeset_request
+                                      CHANGING  ct_changeset_response = ct_changeset_response ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~create_deep_entity.
+    FIELD-SYMBOLS <s_data> TYPE data.
+    er_deep_entity = _get_deep_data_line_container( iv_entity_set = io_tech_request_context->get_entity_set_name( )
+                                                    io_expand     = io_expand ).
+    ASSIGN er_deep_entity->* TO <s_data>.
+    if_sadl_gw_dpc~create_deep_entity( EXPORTING io_data_provider        = io_data_provider
+                                                 io_expand               = io_expand
+                                                 io_tech_request_context = io_tech_request_context
+                                       IMPORTING es_data                 = <s_data> ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~create_entity.
+    FIELD-SYMBOLS <s_data> TYPE data.
+    er_entity = _get_data_line_container( iv_entity_set = io_tech_request_context->get_entity_set_name( ) ).
+    ASSIGN er_entity->* TO <s_data>.
+    if_sadl_gw_dpc~create_entity( EXPORTING io_data_provider        = io_data_provider
+                                            io_tech_request_context = io_tech_request_context
+                                  IMPORTING es_data                 = <s_data> ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~delete_entity.
+    if_sadl_gw_dpc~delete_entity( io_tech_request_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~execute_action.
+    if_sadl_gw_dpc~execute_action( EXPORTING io_tech_request_context = io_tech_request_context
+                                   IMPORTING er_data                 = er_data ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_entity.
+    FIELD-SYMBOLS <s_data> TYPE data.
+    CLEAR: er_entity, es_response_context.
+    er_entity = _get_data_line_container( iv_entity_set = io_tech_request_context->get_entity_set_name( ) ).
+    ASSIGN er_entity->* TO <s_data>.
+    if_sadl_gw_dpc~get_entity( EXPORTING io_tech_request_context = io_tech_request_context
+                               IMPORTING es_data                 = <s_data> ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_entityset.
+    FIELD-SYMBOLS <t_data> TYPE INDEX TABLE.
+    _check_no_cached_req_attempt( io_tech_request_context ).
+    er_entityset = _get_data_table_container( iv_entity_set = io_tech_request_context->get_entity_set_name( ) ).
+    ASSIGN er_entityset->* TO <t_data>.
+    if_sadl_gw_dpc~get_entityset( EXPORTING io_tech_request_context = io_tech_request_context
+                                  IMPORTING et_data                 = <t_data>
+                                            es_response_context     = es_response_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_expanded_entity.
+    if_sadl_gw_dpc~get_expanded_entity( EXPORTING io_expand_node           = io_expand
+                                                  io_tech_request_context  = io_tech_request_context
+                                        IMPORTING er_entity                = er_entity
+                                                  et_expanded_tech_clauses = et_expanded_tech_clauses
+                                                  es_response_context      = es_response_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_expanded_entityset.
+    if_sadl_gw_dpc~get_expanded_entityset( EXPORTING io_expand_node           = io_expand
+                                                     io_tech_request_context  = io_tech_request_context
+                                           IMPORTING er_entityset             = er_entityset
+                                                     et_expanded_tech_clauses = et_expanded_tech_clauses
+                                                     es_response_context      = es_response_context ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_is_conditional_implemented.
+    rv_conditional_active = if_sadl_gw_dpc~get_is_conditional_implemented( iv_operation_type  = iv_operation_type
+                                                                           iv_entity_set_name = iv_entity_set_name ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~get_is_condi_imple_for_action.
+    rv_conditional_active = if_sadl_gw_dpc~get_is_condi_imple_for_action( iv_action_name ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~patch_entity.
+    FIELD-SYMBOLS <s_data> TYPE data.
+    er_entity = _get_data_line_container( iv_entity_set = io_tech_request_context->get_entity_set_name( ) ).
+    ASSIGN er_entity->* TO <s_data>.
+    if_sadl_gw_dpc~patch_entity( EXPORTING io_data_provider        = io_data_provider
+                                           io_tech_request_context = io_tech_request_context
+                                 IMPORTING es_data                 = <s_data> ).
+  ENDMETHOD.
+
+
+  METHOD /iwbep/if_mgw_appl_srv_runtime~update_entity.
+    FIELD-SYMBOLS <s_data> TYPE data.
+    er_entity = _get_data_line_container( iv_entity_set = io_tech_request_context->get_entity_set_name( ) ).
+    ASSIGN er_entity->* TO <s_data>.
+    if_sadl_gw_dpc~update_entity( EXPORTING io_data_provider        = io_data_provider
+                                            io_tech_request_context = io_tech_request_context
+                                  IMPORTING es_data                 = <s_data> ).
+  ENDMETHOD.
+
+
+  METHOD check_subscription_authority ##NEEDED.
+*    RETURN." intended to be overwritten
+  ENDMETHOD.
+
+
+  METHOD constructor.
+    super->constructor( ).
+    mo_context = io_context.
+    mo_exception_converter = NEW #( io_for_dpc = me ).
+  ENDMETHOD.
+
+
+  METHOD get_action_return_data_type.
+    CLEAR: er_data, ev_is_structure.
+    IF mo_model IS BOUND. " missing in Code Generation Unit tests
+      DATA(lv_multiplicity) = mo_model->get_action_by_tech_name( is_function-function_import_name )->get_return_multiplicity( ).
+      IF lv_multiplicity = /iwbep/if_mgw_med_odata_types=>gcs_cardinality-cardinality_0_1
+      OR lv_multiplicity = /iwbep/if_mgw_med_odata_types=>gcs_cardinality-cardinality_1_1.
+        ev_is_structure = abap_true.
+      ENDIF.
+    ENDIF.
+
+    IF is_function-target_entity_name IS INITIAL.
+      IF is_function-target_data_type IS NOT INITIAL.
+        DATA lr_data TYPE REF TO data.
+        CREATE DATA lr_data TYPE (is_function-target_data_type).
+        IF ev_is_structure = abap_true.
+          er_data = lr_data.
+        ELSE.
+          ASSIGN lr_data->* TO FIELD-SYMBOL(<es_data>).
+          CREATE DATA er_data LIKE STANDARD TABLE OF <es_data>.
+        ENDIF.
+      ENDIF.
+    ELSE.
+      IF ev_is_structure = abap_true.
+        er_data = _get_data_line_container( iv_entity_name = is_function-target_entity_name ).
+      ELSE.
+        er_data = _get_data_table_container( iv_entity_name = is_function-target_entity_name ).
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_function_import_for_action.
+    TRY.
+        _init_mp( ).
+        DATA(lo_mdp) = _get_mdp( ).
+        rv_function_import_name = lo_mdp->odata_v2_get_fimprt_for_action(
+          iv_entity_name = iv_entity_name
+          iv_action_name = iv_action_name ).
+      CATCH cx_sadl_static INTO DATA(lx).
+        RAISE EXCEPTION cx_sadl_no_check_elevator=>for( lx ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD get_message_mode.
+    READ TABLE it_header WITH TABLE KEY name = 'sap-messages' ASSIGNING FIELD-SYMBOL(<s_header>) ##NO_TEXT.
+    IF sy-subrc = 0 AND <s_header>-value = 'transientOnly'.
+      rv_message_mode = if_sadl_message_options=>co_mode-none.
+    ELSE.
+      READ TABLE it_header WITH TABLE KEY name = 'sap-message-scope' ASSIGNING <s_header> ##NO_TEXT. " messages of sub-nodes in v2 are only fetched if scope is set
+      rv_message_mode = COND #( WHEN sy-subrc = 0 AND <s_header>-value IS NOT INITIAL THEN if_sadl_message_options=>co_mode-all
+                                                                                      ELSE if_sadl_message_options=>co_mode-all_except_related ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_model.
+    IF mo_context IS BOUND.  " (not bound in AUTs)
+*      ro_model = CAST /iwbep/if_mgw_dp_int_facade( /iwbep/if_mgw_conv_srv_runtime~get_dp_facade( ) )->get_model( ).
+      DATA(lo_int_facade) = CAST /iwbep/if_mgw_dp_int_facade( /iwbep/if_mgw_conv_srv_runtime~get_dp_facade( ) ).
+      ro_model = lo_int_facade->get_model( ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_mp.
+    get_sadl_xml( IMPORTING ev_sadl_xml = DATA(lv_xml) ).
+    get_sadl_metadata( IMPORTING ev_uuid      = DATA(lv_uuid)
+                                 ev_timestamp = DATA(lv_timestamp) ).
+    IF mo_extension_api IS INITIAL. " (bound in AUTs)
+      DATA(lo_extension_api) = cl_cfd_odata_sadl_integration=>get_instance( lv_uuid ).
+      mo_extension_api = lo_extension_api.
+    ENDIF.
+    ro_mp = cl_sadl_gw_mp_factory=>create_for_xml(
+      iv_uuid                      = lv_uuid
+      iv_timestamp                 = lv_timestamp
+      iv_sadl_xml                  = lv_xml
+      io_dpc_ext_extension_control = me
+      io_flx_extension_control     = mo_extension_api
+      it_mds_entity_set_type_map   = it_mds_set_type_map_for_flx ).
+  ENDMETHOD.
+
+
+  METHOD get_sadl_api.
+    _init( ).
+    ro_sadl_api = mo_sadl_api.
+  ENDMETHOD.
+
+
+  METHOD get_sadl_metadata.
+    RAISE EXCEPTION TYPE lcx_internal_error. " Has to be redefined in subclass, unless get_mp() is redefined
+  ENDMETHOD.
+
+
+  METHOD get_sadl_xml.
+    RAISE EXCEPTION TYPE lcx_internal_error. " Has to be redefined in subclass, unless get_mp() is redefined
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~begin_changeset.
+    TRY.
+        _init( ).
+        LOOP AT it_operation_info INTO DATA(ls_operation) ##INTO_OK.
+          CASE ls_operation-operation_type.
+            WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_entity
+            OR /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity
+            OR /iwbep/if_mgw_appl_types=>gcs_operation_type-patch_entity
+            OR /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity
+            OR /iwbep/if_mgw_appl_types=>gcs_operation_type-create_deep_entity.
+              DATA(lv_entity_name) = _get_sadl_name_for_set( CONV #( ls_operation-entity_set ) ).
+              IF _get_mdp( )->entity_supports_crud( lv_entity_name ) = abap_false.
+                RETURN.
+              ENDIF.
+            WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-execute_action.
+              TRY.
+                  mo_mdp->odata_v2_get_action_for_fimprt( ls_operation-action_name ).
+                CATCH cx_sadl_contract_violation.
+                  RETURN.
+              ENDTRY.
+            WHEN OTHERS.
+              RETURN.
+          ENDCASE.
+        ENDLOOP.
+      CATCH cx_sadl_static cx_sadl_contract_violation /iwbep/cx_mgw_med_exception.
+        RETURN.
+    ENDTRY.
+    cv_defer_mode = abap_true.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~create_deep_entity.
+    CLEAR es_data.
+    DATA lt_changeset_request TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request.
+    DATA lt_changeset_response TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response.
+    IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+      DATA(lo_message_container) = /iwbep/if_mgw_conv_srv_runtime~get_message_container( ).
+    ENDIF.
+    APPEND VALUE #( operation_no    = 1                operation_type  = /iwbep/if_mgw_appl_types=>gcs_operation_type-create_deep_entity
+                    entry_provider  = io_data_provider request_context = io_tech_request_context expand_node = io_expand
+                    request_headers = io_tech_request_context->get_request_headers( )
+                    msg_container   = lo_message_container ) TO lt_changeset_request.
+    if_sadl_gw_dpc~process_changeset( EXPORTING it_changeset_request  = lt_changeset_request
+                                      CHANGING  ct_changeset_response = lt_changeset_response ).
+    DATA(lr_dataref) = lt_changeset_response[ 1 ]-entity_data.
+    ASSIGN lr_dataref->* TO FIELD-SYMBOL(<s_data>).
+    MOVE-CORRESPONDING <s_data> TO es_data EXPANDING NESTED TABLES.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~create_entity.
+    CLEAR es_data.
+    DATA lt_changeset_request TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request.
+    DATA lt_changeset_response TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response.
+    IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+      DATA(lo_message_container) = /iwbep/if_mgw_conv_srv_runtime~get_message_container( ).
+    ENDIF.
+    APPEND VALUE #( operation_no    = 1                operation_type  = /iwbep/if_mgw_appl_types=>gcs_operation_type-create_entity
+                    entry_provider  = io_data_provider request_context = io_tech_request_context msg_container = lo_message_container
+                    request_headers = io_tech_request_context->get_request_headers( ) ) TO lt_changeset_request.
+    if_sadl_gw_dpc~process_changeset( EXPORTING it_changeset_request  = lt_changeset_request
+                                      CHANGING  ct_changeset_response = lt_changeset_response ).
+    DATA(lr_dataref) = lt_changeset_response[ 1 ]-entity_data.
+    ASSIGN lr_dataref->* TO FIELD-SYMBOL(<s_data>).
+    MOVE-CORRESPONDING <s_data> TO es_data.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~delete_entity.
+    DATA lt_changeset_request TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request.
+    DATA lt_changeset_response TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response.
+    IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+      DATA(lo_message_container) = /iwbep/if_mgw_conv_srv_runtime~get_message_container( ).
+    ENDIF.
+    APPEND VALUE #( operation_no    = 1
+                    operation_type  = /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity
+                    request_context = io_tech_request_context
+                    request_headers = io_tech_request_context->get_request_headers( )
+                    msg_container   = lo_message_container ) TO lt_changeset_request.
+    if_sadl_gw_dpc~process_changeset( EXPORTING it_changeset_request  = lt_changeset_request
+                                      CHANGING  ct_changeset_response = lt_changeset_response ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~end_changeset ##NEEDED.   " PN: why?
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~execute_action.
+    CLEAR er_data.
+
+    TRY.
+        _init( ).
+        IF _is_function( io_tech_request_context ).
+          _execute_function( EXPORTING io_tech_request_context = io_tech_request_context IMPORTING er_data = er_data ).
+        ELSE.
+          DATA lt_changeset_request TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request.
+          DATA lt_changeset_response TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response.
+          IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+            DATA(lo_message_container) = /iwbep/if_mgw_conv_srv_runtime~get_message_container( ).
+          ENDIF.
+          APPEND VALUE #( operation_no    = 1                       operation_type = /iwbep/if_mgw_appl_types=>gcs_operation_type-execute_action
+                          request_context = io_tech_request_context msg_container  = lo_message_container
+                          request_headers = io_tech_request_context->get_request_headers( ) ) TO lt_changeset_request.
+          if_sadl_gw_dpc~process_changeset( EXPORTING it_changeset_request  = lt_changeset_request
+                                            CHANGING  ct_changeset_response = lt_changeset_response ).
+
+          er_data = lt_changeset_response[ 1 ]-entity_data.
+        ENDIF.
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~fill_analytical_id.
+    TRY.
+        _init( ).
+        DATA(lv_entity_type_name) = io_tech_request_context->get_entity_type_name( ).
+        DATA(lv_entity_name) = _get_sadl_name_for_set( io_tech_request_context->get_entity_set_name( ) ).
+        DATA(lr_load) = _get_entity_load( iv_entity_name = lv_entity_name ).
+        DATA(lo_query_options) = cl_sadl_gw_dpc_helper=>get_default_query_options( lr_load ).
+        cl_sadl_gw_helper_analytics=>set_analytical_metadata( iv_entity_type   = lv_entity_type_name
+                                                              io_query_options = lo_query_options
+                                                              io_model         = mo_model ).
+        IF NOT lo_query_options->is_analytical_type( ).
+          RAISE EXCEPTION TYPE cx_sadl_contract_violation. " If not analytical, dimensions are not known in MDS => generated ID cannot be analyzed
+        ENDIF.
+        cl_sadl_gw_helper_analytics=>fill_analytical_id( EXPORTING io_query_options = lo_query_options
+                                                         CHANGING  cs_data          = cs_data ).
+        ASSIGN COMPONENT iv_count_field_name OF STRUCTURE cs_data TO FIELD-SYMBOL(<v_count_field>).
+        IF sy-subrc = 0.
+          <v_count_field> = 1.
+        ENDIF.
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_entity.
+    CLEAR es_data.
+
+    TRY.
+        _init( ).
+        _set_supported_features( io_tech_request_context ).
+        _get_entity_request_detail( EXPORTING io_tech_request_context     = io_tech_request_context
+                                    IMPORTING es_gw_entity_path           = DATA(ls_gw_entity_path)
+                                              et_requested_with_mandatory = DATA(lt_requested_with_mandatory)
+                                              eo_temporal_perspective     = DATA(lo_temporal_perspective)
+                                              ev_message_mode             = DATA(lv_message_mode) ).
+        _convert_path( EXPORTING is_gw_entity_path      = ls_gw_entity_path
+                       IMPORTING es_entity_path         = DATA(ls_entity_path)
+                                 et_explicit_parameters = DATA(lt_parameters) ).
+        DATA(lo_query_options) = _get_query_options_entity( is_entity_path              = ls_entity_path
+                                                            it_requested_with_mandatory = lt_requested_with_mandatory
+                                                            io_temporal_perspective     = lo_temporal_perspective
+                                                            it_explicit_parameters      = lt_parameters
+                                                            iv_message_mode             = lv_message_mode ).
+
+        _get_entity( EXPORTING io_query_options = lo_query_options
+                     IMPORTING es_data          = es_data ).
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_entityset.
+    _set_supported_features( io_tech_request_context ).
+    _get_entityset( EXPORTING io_tech_request_context = io_tech_request_context
+                    IMPORTING et_data                 = et_data
+                              es_response_context     = es_response_context ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_expanded_entity.
+    CLEAR es_response_context.
+    CLEAR et_expanded_tech_clauses.
+    ev_entity_mapped_by_sadl = abap_true. " be optimistic
+    ADD 1 TO gv_message_read_access_id.
+
+    TRY.
+        _init( ).
+        _set_supported_features( io_tech_request_context ).
+        _get_entity_request_detail( EXPORTING io_tech_request_context     = io_tech_request_context
+                                    IMPORTING es_gw_entity_path           = DATA(ls_gw_entity_path)
+                                              et_requested_with_mandatory = DATA(lt_requested_with_mandatry)
+                                              eo_temporal_perspective     = DATA(lo_temporal_perspective)
+                                              ev_message_mode             = DATA(lv_message_mode) ).
+        _convert_path( EXPORTING is_gw_entity_path      = ls_gw_entity_path
+                       IMPORTING es_entity_path         = DATA(ls_entity_path)
+                                 et_explicit_parameters = DATA(lt_explicit_parameters) ).
+        ev_entity_mapped_by_sadl = _does_entity_support_fetch( iv_entity_name = ls_entity_path-entity_name ).
+        IF ev_entity_mapped_by_sadl <> abap_true.
+          RETURN.
+        ENDIF.
+        DATA(lr_load) = _get_entity_load( iv_entity_name = ls_entity_path-entity_name ).
+        IF lr_load->is_exposure = abap_true.
+          DATA(lr_entity) = _get_deep_data_line_container( iv_entity_name = ls_entity_path-entity_name
+                                                           io_expand      = io_expand_node ).
+        ELSE.  " MDS
+          lr_entity = er_entity. " use structure provided by GW/app
+        ENDIF.
+        _get_expanded_entity( EXPORTING is_entity_path              = ls_entity_path
+                                        it_requested_with_mandatory = lt_requested_with_mandatry
+                                        io_expand_node              = io_expand_node
+                                        ir_entity                   = lr_entity
+                                        io_temporal_perspective     = lo_temporal_perspective
+                                        it_explicit_parameters      = lt_explicit_parameters
+                                        iv_message_mode             = lv_message_mode
+                                        iv_is_privileged            = abap_false
+                              IMPORTING et_expanded_tech_clauses    = et_expanded_tech_clauses ).
+        IF er_entity IS INITIAL.
+          er_entity = lr_entity.
+        ELSEIF lr_entity <> er_entity.
+          ASSIGN lr_entity->* TO FIELD-SYMBOL(<s_fetched_data>).
+          ASSIGN er_entity->* TO FIELD-SYMBOL(<s_entity>).
+          MOVE-CORRESPONDING <s_fetched_data> TO <s_entity> EXPANDING NESTED TABLES.
+        ENDIF.
+        es_response_context-is_sap_data_exists_calculated = abap_true.
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_expanded_entityset.
+    FIELD-SYMBOLS <t_data> TYPE INDEX TABLE.
+    FIELD-SYMBOLS <t_entityset> TYPE INDEX TABLE.
+
+    CLEAR es_response_context.
+    CLEAR et_expanded_tech_clauses.
+    ev_entity_mapped_by_sadl = abap_true. " be optimistic
+    ADD 1 TO gv_message_read_access_id.
+
+    TRY.
+        _init( ).
+        _set_supported_features( io_tech_request_context ).
+        DATA(lv_set_name) = io_expand_node->get_tech_entity_set( ).
+        DATA(lv_entity_name) = _get_sadl_name_for_set( lv_set_name ).
+        ev_entity_mapped_by_sadl = _does_entity_support_fetch( iv_entity_name = lv_entity_name ).
+        IF ev_entity_mapped_by_sadl <> abap_true.
+          RETURN.
+        ENDIF.
+*
+        DATA(lr_load) = _get_entity_load( iv_entity_name = lv_entity_name ).
+
+        DATA(lv_message_mode) = get_message_mode( io_tech_request_context->get_request_headers( ) ).
+        IF lv_message_mode = if_sadl_message_options=>co_mode-all.
+          DATA(lv_message_read_access_id) = gv_message_read_access_id.
+        ENDIF.
+
+*----- determine message mode for expand children
+        DATA(lv_exp_message_mode) = SWITCH #( lv_message_mode WHEN if_sadl_message_options=>co_mode-all
+                                                              THEN if_sadl_message_options=>co_mode-all_except_related
+                                                              ELSE lv_message_mode ).
+
+        DATA(lo_1st_expand_level) = cl_sadl_gw_expand_level=>get_next_v2( io_source_node            = io_expand_node
+                                                                          io_dpc                    = NEW lcl_dpc_for_expand( io_dpc = me  iv_read_after_batch = abap_false )
+                                                                          ir_source_load            = lr_load
+                                                                          io_mdp                    = mo_mdp
+                                                                          iv_message_mode           = lv_exp_message_mode
+                                                                          iv_message_read_access_id = lv_message_read_access_id
+                                                                          io_message_target         = NEW cl_sadl_gw_v2_msg_trgt_expand(
+                                                                            io_gw_util                   = /iwbep/if_mgw_conv_srv_runtime~get_response_util( )
+                                                                            io_entity_set_mapper         = mo_entity_set_type_map
+                                                                            iv_expand_base_entity_name   = lv_entity_name
+                                                                            iv_expand_base_is_collection = abap_true ) ).
+        IF lr_load->is_exposure = abap_true.
+          DATA(lr_entityset) = _get_deep_data_table_container( iv_entity_name = lv_entity_name
+                                                               io_expand      = io_expand_node ).
+        ELSE.  " MDS
+          lr_entityset = er_entityset. " use structure provided by GW/app
+        ENDIF.
+
+        ASSIGN lr_entityset->* TO <t_data>.
+        " read root entity data
+        _get_entityset( EXPORTING io_tech_request_context = io_tech_request_context
+                                  io_expand_level         = lo_1st_expand_level
+                        IMPORTING et_data                 = <t_data>
+                                  es_response_context     = es_response_context
+                                  eo_query_options        = DATA(lo_query_options) ).
+
+        " expand
+        IF <t_data> IS NOT INITIAL.
+          IF lo_1st_expand_level IS BOUND.
+            lo_query_options->get_requested_elements( IMPORTING et_elements = DATA(lt_requested_elements) ).
+            IF lr_load->is_exposure = abap_true.
+              lo_query_options->get_entity_parameters( IMPORTING et_parameters = DATA(lt_parameters) ).
+              READ TABLE lt_parameters INTO DATA(ls_explicit_root_entity_params) WITH KEY entity_alias = lv_entity_name.
+            ENDIF.
+            DATA(lo_temporal_perspective) = lo_query_options->get_temporal_perspective( ).
+            lo_1st_expand_level->read_data( ir_source_data                 = lr_entityset
+                                            is_explicit_root_entity_params = ls_explicit_root_entity_params
+                                            it_requested_src_elements      = lt_requested_elements
+                                            io_temporal_perspective        = lo_temporal_perspective ).
+            lo_1st_expand_level->merge_data_into_result_table( CHANGING ct_result = <t_data> ).
+            lo_1st_expand_level->get_expanded_clauses( IMPORTING et_expanded_clauses = et_expanded_tech_clauses ).
+          ENDIF.
+          IF er_entityset IS INITIAL.
+            er_entityset = lr_entityset.
+          ELSEIF er_entityset <> lr_entityset.
+            ASSIGN er_entityset->* TO <t_entityset>.
+            MOVE-CORRESPONDING <t_data> TO <t_entityset> EXPANDING NESTED TABLES.
+          ENDIF.
+        ENDIF.
+        es_response_context-is_sap_data_exists_calculated = abap_true.
+
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_is_conditional_implemented.
+    rv_conditional_active = abap_false.
+
+    "Although we don't expect this guard to catch anything in the wild this is to explicitly declare what we support. In theory, update/delete_stream could occur.
+    CHECK iv_operation_type = /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity
+       OR iv_operation_type = /iwbep/if_mgw_appl_types=>gcs_operation_type-patch_entity
+       OR iv_operation_type = /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity.
+
+    TRY.
+        _init( ).
+        DATA(lv_entity_name) = _get_sadl_name_for_set( CONV #( iv_entity_set_name ) ).
+        rv_conditional_active = xsdbool( NOT is_precond_fallback_required( for_sadl_entity = lv_entity_name ) ).
+      CATCH cx_sadl_static cx_sadl_contract_violation /iwbep/cx_mgw_tech_exception.
+        RETURN.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_is_condi_imple_for_action.
+    rv_conditional_active = abap_false.
+    TRY.
+        _init( ).
+        mo_mdp->odata_v2_get_action_for_fimprt( EXPORTING iv_function_import_name = CONV #( iv_action_name )
+                                                IMPORTING ev_entity_name          = DATA(lv_entity_name) ).
+        rv_conditional_active = xsdbool( NOT is_precond_fallback_required( for_sadl_entity = lv_entity_name ) ).
+      CATCH cx_sadl_static cx_sadl_contract_violation /iwbep/cx_mgw_tech_exception.
+        RETURN.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~get_keys_from_analytical_id.
+    TRY.
+        _init( ).
+        " Get entity key and type from:
+        " - source entity, if navigation is used
+        " - entity, without navigation
+        cl_sadl_gw_key_converter=>get_srckey_from_entity_request( EXPORTING io_request = CAST #( io_tech_request_context )
+                                                                  IMPORTING et_keys    = et_keys ).
+        DATA(lv_entity_type_name) = CAST /iwbep/if_mgw_req_entity( io_tech_request_context )->get_source_entity_type_name( ).
+        DATA(lv_entity_name) = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity( io_tech_request_context )->get_source_entity_set_name( ) ).
+        IF et_keys IS INITIAL. " no navigation
+          lv_entity_type_name = CAST /iwbep/if_mgw_req_entity( io_tech_request_context )->get_entity_type_name( ).
+          lv_entity_name = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity( io_tech_request_context )->get_entity_set_name( ) ).
+          cl_sadl_gw_key_converter=>get_key_from_entity_request( EXPORTING io_request     = CAST #( io_tech_request_context )
+                                                                           io_sadl_api    = mo_sadl_api
+                                                                           iv_entity_name = lv_entity_name
+                                                                 IMPORTING et_keys        = et_keys ).
+        ENDIF.
+
+        IF line_exists( et_keys[ name = cl_sadl_gw_helper_analytics=>co_generated_id ] ).
+          DATA(lr_load) = _get_entity_load( iv_entity_name = lv_entity_name ).
+          DATA(lo_query_options) = cl_sadl_gw_dpc_helper=>get_default_query_options( lr_load ).
+          cl_sadl_gw_helper_analytics=>set_analytical_metadata( iv_entity_type   = lv_entity_type_name
+                                                                io_query_options = lo_query_options
+                                                                io_model         = mo_model ).
+          IF lo_query_options->is_analytical_type( ). " If not analytical, dimensions are not known in MDS => generated ID cannot be determined
+            lo_query_options->get_dimensions( IMPORTING et_dimension_properties = DATA(lt_dimensions) ).
+            DATA(lt_keys) = et_keys.
+            cl_sadl_gw_helper_analytics=>decode_analytical_id( EXPORTING iv_analytical_id = lt_keys[ name = cl_sadl_gw_helper_analytics=>co_generated_id ]-value
+                                                                         iv_entity_name   = lv_entity_name
+                                                                         it_dimensions    = lt_dimensions
+                                                                         io_mdp           = _get_mdp( )
+                                                               IMPORTING et_keys          = et_keys ).
+            cl_sadl_gw_helper_analytics=>append_keys_except_anly_id( EXPORTING it_keys = lt_keys  " PN: for compatibility
+                                                                     CHANGING  ct_keys = et_keys ).
+          ENDIF.
+        ENDIF.
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~patch_entity.
+    me->if_sadl_gw_dpc~update_entity( EXPORTING io_data_provider        = io_data_provider
+                                                io_tech_request_context = io_tech_request_context
+                                      IMPORTING es_data                 = es_data ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~process_changeset.
+    TRY.
+        IF it_changeset_request IS NOT INITIAL.
+          _set_supported_features( it_changeset_request[ 1 ]-request_context ).
+        ENDIF.
+        preprocess_changeset( EXPORTING it_changeset_request          = it_changeset_request
+                              IMPORTING et_update                     = DATA(lt_update)
+                                        et_updated_instances_keys     = DATA(lt_updated_instances_keys)
+                                        et_create                     = DATA(lt_create)
+                                        et_operation_create_index     = DATA(lt_operation_create_index)
+                                        et_deep_create_keys           = DATA(lt_deep_create_keys)
+                                        et_deep_create_data_container = DATA(lt_deep_create_data_container)
+                                        et_delete                     = DATA(lt_delete)
+                                        et_action                     = DATA(lt_action)
+                                        et_functions                  = DATA(lt_functions)
+                                        ev_strict_handling_requested  = DATA(lv_strict_handling_requested) ).
+
+        DATA(lt_action_cs) = lt_action.
+        LOOP AT lt_action_cs ASSIGNING FIELD-SYMBOL(<s_action_cs>).
+          DATA(ls_action_md) = mo_sadl_api->get_entity( EXACT #( <s_action_cs>-entity_id ) )->get_action( <s_action_cs>-name ).
+          <s_action_cs>-requested_elements = mo_odata_runtime->get_operation_requested_elems( is_operation = ls_action_md
+                                                                                              io_sadl_api  = mo_sadl_api ).
+        ENDLOOP.
+
+        DATA(lo_changeset) = cl_sadl_changeset_factory=>create_changeset_processor( mo_sadl_api ).
+
+        lo_changeset->modify( EXPORTING it_create                    = lt_create
+                                        it_update                    = lt_update
+                                        it_delete                    = lt_delete
+                                        it_action                    = lt_action_cs
+                                        iv_is_sticky_session         = abap_false " currently sticky sessions are only enabled for V4
+                                        iv_strict_handling_requested = lv_strict_handling_requested
+                              IMPORTING ev_failed                    = DATA(lv_failed)
+                                        ev_failure_reason            = DATA(lv_failure_reason) ).
+
+        DATA(lo_message_handler) = cl_sadl_changeset_factory=>get_sadl_message_handler( ).
+
+        IF lv_failed = abap_true.
+          _collect_instances_frm_chngset( EXPORTING it_changeset_request      = it_changeset_request
+                                                    it_create                 = lt_create
+                                                    it_operation_create_index = lt_operation_create_index
+                                                    it_update                 = lt_update
+                                                    it_deep_create_keys       = lt_deep_create_keys
+                                                    it_delete                 = lt_delete
+                                                    it_action                 = lt_action
+                                          IMPORTING et_touched_instances      = DATA(lt_touched_instances) ).
+          _raise_business_exception( io_sadl_message_handler = lo_message_handler
+                                     iv_reason               = lv_failure_reason
+                                     it_touched_instances    = lt_touched_instances ).
+        ELSE.
+          postprocess_changeset( EXPORTING it_changeset_request          = it_changeset_request
+                                           it_create                     = lt_create
+                                           it_update                     = lt_update
+                                           it_updated_instances_keys     = lt_updated_instances_keys
+                                           it_operation_create_index     = lt_operation_create_index
+                                           it_deep_create_keys           = lt_deep_create_keys
+                                           it_deep_create_data_container = lt_deep_create_data_container
+                                           it_delete                     = lt_delete
+                                           it_action                     = lt_action
+                                           it_functions                  = lt_functions
+                                           io_sadl_message_handler       = lo_message_handler
+                                 CHANGING  ct_changeset_response         = ct_changeset_response ).
+        ENDIF.
+
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_dpc~update_entity.
+    DATA lt_changeset_request TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_request.
+    DATA lt_changeset_response TYPE /iwbep/if_mgw_appl_types=>ty_t_changeset_response.
+    CLEAR es_data.
+
+    IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+      DATA(lo_message_container) = /iwbep/if_mgw_conv_srv_runtime~get_message_container( ).
+    ENDIF.
+    APPEND VALUE #( operation_no    = 1                operation_type  = /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity
+                    entry_provider  = io_data_provider request_context = io_tech_request_context
+                    request_headers = io_tech_request_context->get_request_headers( )
+                    msg_container   = lo_message_container ) TO lt_changeset_request.
+    if_sadl_gw_dpc~process_changeset( EXPORTING it_changeset_request  = lt_changeset_request
+                                      CHANGING  ct_changeset_response = lt_changeset_response ).
+    DATA(lr_dataref) = lt_changeset_response[ 1 ]-entity_data.
+    ASSIGN lr_dataref->* TO FIELD-SYMBOL(<s_data>).
+    MOVE-CORRESPONDING <s_data> TO es_data.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_extension_control~set_extension_mapping ##NEEDED.
+    " intended to be overwritten
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_query_control~set_query_options ##NEEDED.
+    " intended to be overwritten
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_sadl_binding~get_sadl_binding.
+    " This method is called by Extension FW to know, how to extend OData model.
+    " We don't have OData model in this moment yet.
+    " The method is called only in SEGW project case, where CL_SADL_GW_MP is used.
+*    TRY.
+    CLEAR es_sadl_binding.
+    _init_mp( ).
+    cl_sadl_assert=>true( boolc( mo_mp IS INSTANCE OF cl_sadl_gw_mp ) ).
+    CAST cl_sadl_gw_mp( mo_mp )->get_sadl_binding( IMPORTING es_sadl_binding = es_sadl_binding ).
+*      CATCH BEFORE UNWIND cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+*        "Extension frameworks can only handle the declared exception
+*        "it might e.g. occur that this is called while an upgrade is in progress raising a no check
+*        "this would cause a dump, which has to be prevented and handled by the extension team.
+*        RAISE EXCEPTION NEW lcx_sadl_definition_error( previous = lx_sadl ).
+*    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_sadl_binding~get_sadl_uuid.
+    TRY.
+        _init_mp( ).
+        rv_uuid = mo_mp->if_bsa_sadl_mp~get_uuid( ).
+      CATCH BEFORE UNWIND cx_sadl_static INTO DATA(lx).
+        cx_sadl_unexpected_state=>raise_for_exception( lx ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_transact_control~set_transactional_options ##NEEDED.
+    " intended to be overwritten
+  ENDMETHOD.
+
+
+  METHOD is_precond_fallback_required.
+    " In RAP scenarios (i.e. "behavior" so also RAI) preconditions are dealt with in the behavior runtime (either implemented or rejected altogether).
+    " In AI scenarios (e.g. CDS+BOPF) a Gateway-implemented fallback shall be triggered:
+    "  GW reads the entity before Update and checks it. After Update, they calculate the new ETag from the response.
+    fallback_required = xsdbool( NOT _is_exposure_entity_with_bdef( for_sadl_entity ) ).
+  ENDMETHOD.
+
+
+  METHOD map_action_return_data_to_sadl.
+    FIELD-SYMBOLS <t_ret_data> TYPE ANY TABLE.
+    FIELD-SYMBOLS <t_data> TYPE ANY TABLE.
+    FIELD-SYMBOLS <s_data> TYPE data.
+
+    DATA(lo_sadl_entity) = mo_sadl_api->get_entity( iv_source_entity_name ).
+    DATA(ls_action) = lo_sadl_entity->get_action( iv_action_name ).
+    IF iv_is_structure = abap_true.
+      ASSIGN ir_data->* TO <s_data>.
+    ELSE.
+      ASSIGN ir_data->* TO <t_data>.
+    ENDIF.
+    IF ls_action-return_cardinality = if_sadl_entity=>co_action_return_cardinality-one.
+      ASSIGN i_ret_data TO FIELD-SYMBOL(<ret_data>).
+      IF ls_action-return_entity_type = cl_sadl_entity_factory=>co_type-sadl OR iv_target_entity_name IS INITIAL.
+        IF iv_is_structure <> abap_true.
+          DATA lr_line TYPE REF TO data.
+          CREATE DATA lr_line LIKE LINE OF <t_data>.
+          ASSIGN lr_line->* TO <s_data>.
+        ENDIF.
+        IF cl_abap_typedescr=>describe_by_data( <ret_data> )->kind = cl_abap_typedescr=>kind_elem
+        OR cl_abap_typedescr=>describe_by_data( <s_data> )->kind = cl_abap_typedescr=>kind_elem.
+          <s_data> = <ret_data>.
+        ELSE.
+          MOVE-CORRESPONDING <ret_data> TO <s_data> EXPANDING NESTED TABLES.
+        ENDIF.
+        IF iv_is_structure <> abap_true.
+          INSERT <s_data> INTO TABLE <t_data>.
+        ENDIF.
+      ELSE.
+        DATA(lo_trans_rt) = CAST if_sadl_entity_runtime_mapper( _get_transact_runtime( iv_entity_name = iv_target_entity_name ) ).
+        DATA lr_table TYPE REF TO data.
+        CREATE DATA lr_table LIKE STANDARD TABLE OF <ret_data>.
+        ASSIGN lr_table->* TO <t_ret_data>.
+        INSERT <ret_data> INTO TABLE <t_ret_data>.
+        IF iv_is_structure = abap_true.
+          lo_trans_rt->map_entity_to_sadl_data_single( EXPORTING it_data = <t_ret_data>
+                                                       IMPORTING es_data = <s_data> ).
+        ELSE.
+          lo_trans_rt->map_entity_to_sadl_data( EXPORTING it_data = <t_ret_data>
+                                                IMPORTING et_data = <t_data> ).
+        ENDIF.
+      ENDIF.
+    ELSE.
+      ASSIGN i_ret_data TO <t_ret_data>.
+      IF ls_action-return_entity_type = cl_sadl_entity_factory=>co_type-sadl OR iv_target_entity_name IS INITIAL.
+        IF iv_is_structure = abap_true.
+          LOOP AT <t_ret_data> ASSIGNING <ret_data>.
+            IF cl_abap_typedescr=>describe_by_data( <ret_data> )->kind = cl_abap_typedescr=>kind_elem
+            OR cl_abap_typedescr=>describe_by_data( <s_data> )->kind = cl_abap_typedescr=>kind_elem.
+              <s_data> = <ret_data>.
+            ELSE.
+              MOVE-CORRESPONDING <ret_data> TO <s_data> EXPANDING NESTED TABLES.
+            ENDIF.
+            EXIT.
+          ENDLOOP.
+        ELSE.
+          MOVE-CORRESPONDING <t_ret_data> TO <t_data> EXPANDING NESTED TABLES.
+        ENDIF.
+      ELSE.
+        lo_trans_rt = CAST if_sadl_entity_runtime_mapper( _get_transact_runtime( iv_entity_name = iv_target_entity_name ) ).
+        IF iv_is_structure = abap_true.
+          lo_trans_rt->map_entity_to_sadl_data_single( EXPORTING it_data = <t_ret_data>
+                                                       IMPORTING es_data = <s_data> ).
+        ELSE.
+          lo_trans_rt->map_entity_to_sadl_data( EXPORTING it_data = <t_ret_data>
+                                                IMPORTING et_data = <t_data> ).
+        ENDIF.
+      ENDIF.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD postprocess_changeset.
+    DATA lv_update_index TYPE i.
+    DATA lv_deep_create_index TYPE i.
+    DATA lv_function_index TYPE i.
+    DATA lr_created_data   TYPE REF TO data.
+
+    DATA(lo_dpc_callback) = NEW lcl_dpc_for_batch( me ).
+    DATA(lo_dpc_batch) = NEW cl_sadl_gw_dpc_batch( io_dpc                      = lo_dpc_callback
+                                                   iv_state_msg_read_access_id = gv_message_read_access_id ).
+
+    LOOP AT it_changeset_request ASSIGNING FIELD-SYMBOL(<s_chs>).
+      DATA(lv_message_mode) = get_message_mode( <s_chs>-request_headers ).
+
+      CASE <s_chs>-operation_type.
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity OR /iwbep/if_mgw_appl_types=>gcs_operation_type-patch_entity.
+          ADD 1 TO lv_update_index.
+          DATA(lv_entity_name) = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity_u( <s_chs>-request_context )->get_entity_set_name( ) ).
+          DATA(lr_updated_data) = it_update[ lv_update_index ]-rs_entity_data.
+          ASSIGN lr_updated_data->* TO FIELD-SYMBOL(<s_updated_data>).
+
+          CAST /iwbep/if_mgw_req_entity_u( <s_chs>-request_context )->get_conditional_info( IMPORTING es_conditions = DATA(ls_conditions) ).
+          DATA(lv_read) = COND abap_bool( WHEN ls_conditions-if_match IS NOT INITIAL THEN abap_true ELSE abap_false ). " if_none_match not supported
+          IF lv_read = abap_true.
+            DATA lv_is_exposure TYPE abap_bool.
+            DATA(lv_change_state_element) = _get_change_state_element( EXPORTING iv_entity_name = lv_entity_name
+                                                                       IMPORTING ev_is_exposure = lv_is_exposure ).
+
+            IF lv_change_state_element IS NOT INITIAL OR lv_is_exposure = abap_false. " For exposure, only re-read if etag is requested
+              lo_dpc_batch->register_entity_for_read( iv_entity_set         = lv_entity_name
+                                                      ir_data_line          = lr_updated_data
+                                                      it_key_names          = it_updated_instances_keys[ lv_update_index ]
+                                                      iv_is_structure       = abap_true
+                                                      iv_message_mode       = lv_message_mode
+                                                      it_requested_elements = COND #( WHEN lv_change_state_element IS NOT INITIAL
+                                                                                      THEN VALUE #( ( lv_change_state_element ) ) ) ).
+            ENDIF.
+          ENDIF.
+          IF ( lv_read = abap_false OR
+               lv_change_state_element IS INITIAL AND lv_is_exposure = abap_true ) " request with generic ETag for entity without ETag
+          AND ( lv_message_mode = if_sadl_message_options=>co_mode-all OR lv_message_mode = if_sadl_message_options=>co_mode-all_except_related ).
+*          ELSEIF lv_message_mode = if_sadl_message_options=>co_mode-all OR lv_message_mode = if_sadl_message_options=>co_mode-all_except_related.
+            lo_dpc_batch->register_4_read_state_messages( iv_entity_set   = lv_entity_name
+                                                          is_entity_key   = <s_updated_data>
+                                                          iv_message_mode = lv_message_mode ).
+          ENDIF.
+          INSERT VALUE #( operation_no = <s_chs>-operation_no  entity_data = lr_updated_data ) INTO TABLE ct_changeset_response.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_entity.
+          lv_entity_name = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context )->get_entity_set_name( ) ).
+          DATA(lr_created_key) = it_create[ it_operation_create_index[ operation_no = <s_chs>-operation_no ]-create_index ]-rs_entity_data.
+          ASSIGN lr_created_key->* TO FIELD-SYMBOL(<s_created_key>).
+          CREATE DATA lr_created_data LIKE <s_created_key>.
+          ASSIGN lr_created_data->* TO FIELD-SYMBOL(<s_created_data>).
+          DATA(lt_key_values) = _get_key_values( iv_entity_name = lv_entity_name is_data_in = <s_created_key> ).
+          <s_created_data> = <s_created_key>.
+          DATA(lv_read_privilegd_after_create) = _check_privileged_association( CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context ) ).
+          lo_dpc_batch->register_entity_for_read( iv_entity_set    = lv_entity_name
+                                                  ir_data_line     = lr_created_data
+                                                  it_key_names     = lt_key_values
+                                                  iv_message_mode  = lv_message_mode
+                                                  iv_is_structure  = abap_true
+                                                  iv_is_privileged = lv_read_privilegd_after_create ).
+          INSERT VALUE #( operation_no = <s_chs>-operation_no  entity_data = lr_created_data ) INTO TABLE ct_changeset_response.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_deep_entity.
+          ADD 1 TO lv_deep_create_index.
+          lv_entity_name = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context )->get_entity_set_name( ) ).
+          DATA(lv_read_privilegd_after_deep_c) = _check_privileged_association( CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context ) ).
+          lo_dpc_batch->register_deep_entity_for_read( iv_entity_name   = lv_entity_name
+                                                       ir_deep_data     = it_deep_create_data_container[ lv_deep_create_index ]
+                                                       ir_key           = it_deep_create_keys[ lv_deep_create_index ]
+                                                       iv_message_mode  = lv_message_mode
+                                                       io_expand        = <s_chs>-expand_node
+                                                       iv_is_privileged = lv_read_privilegd_after_deep_c ).
+          INSERT VALUE #( operation_no = <s_chs>-operation_no
+                          entity_data  = it_deep_create_data_container[ lv_deep_create_index ] ) INTO TABLE ct_changeset_response.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity.
+          INSERT VALUE #( operation_no = <s_chs>-operation_no ) INTO TABLE ct_changeset_response.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-execute_action.
+          ADD 1 TO lv_function_index.
+          DATA(lr_return_parameters) = it_action[ lv_function_index ]-r_returning_parameters.
+          IF lr_return_parameters IS BOUND.
+            FIELD-SYMBOLS <t_return_parameters> TYPE STANDARD TABLE.
+            ASSIGN lr_return_parameters->* TO <t_return_parameters>.
+            IF <t_return_parameters> IS INITIAL.
+              CLEAR lr_return_parameters.
+            ELSE.
+              lr_return_parameters = REF #( <t_return_parameters>[ 1 ] ).
+            ENDIF.
+          ENDIF.
+          _postprocess_action( EXPORTING is_function             = it_functions[ lv_function_index ]
+                                         ir_action_returning_par = lr_return_parameters
+                                         io_dpc_batch            = lo_dpc_batch
+                                         iv_message_mode         = lv_message_mode
+                               IMPORTING er_gw_action_ret_data   = DATA(lr_action_data) ).
+          INSERT VALUE #( operation_no = <s_chs>-operation_no  entity_data = lr_action_data ) INTO TABLE ct_changeset_response.
+      ENDCASE.
+    ENDLOOP.
+    lo_dpc_batch->read_modified_entities( io_sadl_gw_odata_runtime  = mo_odata_runtime
+                                          io_sadl_metadata_provider = mo_mdp ).
+
+    lo_dpc_batch->postprocess_deep_create( ).
+
+    " map messages to GW
+    _postprocess_changeset_messags( EXPORTING it_changeset_request    = it_changeset_request
+                                              it_changeset_response   = ct_changeset_response
+                                              it_delete               = it_delete
+                                              it_functions            = it_functions
+                                              io_sadl_message_handler = io_sadl_message_handler ).
+  ENDMETHOD.
+
+
+  METHOD preprocess_changeset.
+    CLEAR: et_create, et_delete, et_update, et_updated_instances_keys, et_action, et_functions, ev_strict_handling_requested.
+    _init( ).
+
+    DATA lv_strict_handling_requested TYPE abap_bool.
+    DATA lv_first TYPE abap_bool.
+    lv_first = abap_true.
+    ADD 1 TO gv_message_read_access_id.
+    LOOP AT it_changeset_request ASSIGNING FIELD-SYMBOL(<s_chs>).
+      CASE <s_chs>-operation_type.
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_entity.
+          DATA(lo_req_context_c) = CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context ).
+          _prepare_create( EXPORTING io_data_provider             = <s_chs>-entry_provider
+                                     io_tech_request_context      = lo_req_context_c
+                           IMPORTING er_sadl_data                 = DATA(lr_sadl_data)
+                                     ev_entity_name               = DATA(lv_entity_name)
+                                     ev_source_entity_name        = DATA(lv_source_entity_name)
+                                     ev_association_name          = DATA(lv_association_name)
+                                     er_source_key                = DATA(lr_source_key)
+                                     ev_strict_handling_requested = lv_strict_handling_requested
+                                     et_provided_elements         = DATA(lt_provided_elements) ).
+
+          IF NOT <s_chs>-content_id_ref IS INITIAL.
+            DATA(lv_cid_source_tabix) = line_index( et_create[ content_id = <s_chs>-content_id_ref ] ).
+          ELSE.
+            CLEAR lv_cid_source_tabix.
+          ENDIF.
+
+          INSERT VALUE #( entity_id               = lv_entity_name
+                          rs_entity_data          = lr_sadl_data
+                          provided_elements       = lt_provided_elements
+                          source-entity_id        = lv_source_entity_name
+                          source-association_name = lv_association_name
+                          source-rs_key_values    = lr_source_key
+                          source-content_id_ref   = <s_chs>-content_id_ref
+                          content_id              = <s_chs>-content_id
+                          source-tabix            = lv_cid_source_tabix ) INTO TABLE et_create.
+          INSERT VALUE #( operation_no = <s_chs>-operation_no  create_index = lines( et_create ) ) INTO TABLE et_operation_create_index.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_deep_entity.
+          lo_req_context_c = CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context ).
+          _prepare_deep_create( EXPORTING io_data_provider             = <s_chs>-entry_provider
+                                          io_tech_request_context      = lo_req_context_c
+                                          io_expand                    = <s_chs>-expand_node
+                                          iv_content_id                = <s_chs>-content_id
+                                IMPORTING et_create                    = DATA(lt_create)
+                                          er_root_key                  = DATA(lr_deep_create_key)
+                                          er_data_container            = DATA(lr_deep_create_container)
+                                          ev_strict_handling_requested = lv_strict_handling_requested ).
+          DATA(lv_lines) = lines( et_create ).
+          ASSIGN lt_create[ 1 ] TO FIELD-SYMBOL(<s_create>).
+          LOOP AT lt_create ASSIGNING <s_create> WHERE source-tabix IS NOT INITIAL.
+            <s_create>-source-tabix = <s_create>-source-tabix + lv_lines.
+          ENDLOOP.
+          APPEND LINES OF lt_create TO et_create.
+          INSERT VALUE #( operation_no         = <s_chs>-operation_no
+                          create_index         = lv_lines + 1
+                          deep_create_index_to = lv_lines + lines( lt_create ) )
+          INTO TABLE et_operation_create_index.
+          APPEND lr_deep_create_key TO et_deep_create_keys.
+          APPEND lr_deep_create_container TO et_deep_create_data_container.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity OR /iwbep/if_mgw_appl_types=>gcs_operation_type-patch_entity.
+          _prepare_update( EXPORTING io_data_provider             = <s_chs>-entry_provider
+                                     io_tech_request_context      = CAST #( <s_chs>-request_context )
+                           IMPORTING et_elements                  = DATA(lt_elements)
+                                     er_sadl_data                 = lr_sadl_data
+                                     et_key_values                = DATA(lt_keys_one_instance)
+                                     ev_entity_name               = lv_entity_name
+                                     es_precondition              = DATA(ls_precondition)
+                                     ev_strict_handling_requested = lv_strict_handling_requested ).
+          INSERT VALUE #( entity_id        = lv_entity_name
+                          updated_elements = lt_elements
+                          rs_entity_data   = lr_sadl_data
+                          precondition     = ls_precondition
+                          content_id_ref   = <s_chs>-content_id_ref ) INTO TABLE et_update.
+          APPEND lt_keys_one_instance TO et_updated_instances_keys.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity.
+          _prepare_delete( EXPORTING io_tech_request_context      = CAST #( <s_chs>-request_context )
+                           IMPORTING er_sadl_key                  = lr_sadl_data
+                                     ev_entity_name               = lv_entity_name
+                                     es_precondition              = ls_precondition
+                                     ev_strict_handling_requested = lv_strict_handling_requested ).
+          INSERT VALUE #( entity_id      = lv_entity_name
+                          rs_key_values  = lr_sadl_data
+                          precondition   = ls_precondition
+                          content_id_ref = <s_chs>-content_id_ref ) INTO TABLE et_delete.
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-execute_action.
+          _prepare_execute_action( EXPORTING io_tech_request_context      = CAST #( <s_chs>-request_context )
+                                   IMPORTING es_function                  = DATA(ls_function)
+                                             er_source_es_key_data        = DATA(lr_source_es_key_data)
+                                             er_action_param              = DATA(lr_action_param)
+                                             er_ret_data                  = DATA(lr_return_data)
+                                             et_preconditions             = DATA(lt_preconditions)
+                                             ev_strict_handling_requested = lv_strict_handling_requested ).
+          INSERT VALUE #( entity_id               = ls_function-source_entity_name
+                          name                    = ls_function-action_name
+                          rs_importing_parameters = lr_action_param
+                          rt_key_values           = cl_sadl_gw_dpc_util=>create_table_with_one_key( lr_source_es_key_data )
+                          r_returning_parameters  = lr_return_data
+                          preconditions           = lt_preconditions
+                          content_ids             = COND #( WHEN NOT <s_chs>-content_id IS INITIAL THEN VALUE #( ( <s_chs>-content_id ) ) )
+                          content_id_refs         = COND #( WHEN NOT <s_chs>-content_id_ref IS INITIAL THEN VALUE #( ( <s_chs>-content_id_ref ) ) ) )
+          INTO TABLE et_action.
+          APPEND VALUE #( metadata = ls_function  source_data = lr_source_es_key_data ) TO et_functions.
+      ENDCASE.
+
+      IF lv_first = abap_false AND ev_strict_handling_requested <> lv_strict_handling_requested." All operations of the same changeset must have the same strict mode
+        RAISE EXCEPTION NEW cx_sadl_gw_diff_strict_hndl_rq( ).
+      ENDIF.
+      ev_strict_handling_requested = lv_strict_handling_requested.
+      lv_first = abap_false.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD read_entry_data.
+    io_data_provider->read_entry_data( IMPORTING es_data = es_data ).
+    " Trace:
+    RAISE EVENT on_read_entry_data EXPORTING ir_out_data = REF #( es_data ).
+  ENDMETHOD.
+
+
+  METHOD _add_action_ret_data_4_reread.
+    FIELD-SYMBOLS <t_ret_data> TYPE STANDARD TABLE.
+    DATA lr_ret_data_line TYPE REF TO data.
+
+    DATA(ls_function) = VALUE ty_action_type_info( target_entity_name = is_function-target_entity_name
+                                                   source_entity_name = is_function-target_entity_name ).
+    IF iv_is_structure = abap_true.
+      _register_action_result4reread( is_function     = ls_function
+                                      ir_return_data  = ir_data_in
+                                      io_dpc_batch    = io_dpc_batch
+                                      iv_message_mode = iv_message_mode ).
+    ELSE.
+      ASSIGN ir_data_in->* TO <t_ret_data>.
+      LOOP AT <t_ret_data> REFERENCE INTO lr_ret_data_line.
+        _register_action_result4reread( is_function     = ls_function
+                                        ir_return_data  = lr_ret_data_line
+                                        io_dpc_batch    = io_dpc_batch
+                                        iv_message_mode = iv_message_mode ).
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _add_messages_to_header.
+    io_message_handler->get_messages( IMPORTING et_messages = DATA(lt_messages) ).
+    io_message_handler->clear( ).
+
+    IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+      _create_message_util( )->add_messages_for_entity(  EXPORTING io_gw_message_container = /iwbep/if_mgw_conv_srv_runtime~get_message_container( )
+                                                                   it_key_values           = it_key_values
+                                                                   iv_entity_name          = iv_entity_name
+                                                                   io_message_target       = io_message_target
+                                                                   iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc
+                                                         CHANGING  ct_sadl_messages        = lt_messages ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _check_no_cached_req_attempt.
+    IF io_tech_request_context->is_crp_cached_request( ). " CRP was removed, act like everything is deprecated:
+      RAISE EXCEPTION TYPE /iwbep/cx_mgw_cr_deprecated EXPORTING textid = /iwbep/cx_mgw_cr_deprecated=>request_cache_deprecated.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _check_privileged_association.
+    CLEAR rv_is_privileged.
+    CHECK io_request_context->get_navigation_path( ) IS NOT INITIAL.
+    _get_creation_source_info( EXPORTING io_tech_request_context = io_request_context
+                               IMPORTING ev_source_entity_name   = DATA(lv_source_entity_name)
+                                         ev_association_name     = DATA(lv_association_name) ).
+    DATA(lr_source_entity_load) = _get_entity_load( lv_source_entity_name ).
+    rv_is_privileged = cl_sadl_entity_util=>is_privileged_association( iv_association_name = lv_association_name
+                                                                       ir_entity_load      = lr_source_entity_load ).
+  ENDMETHOD.
+
+
+  METHOD _collect_instances_frm_chngset.
+    DATA lv_update_index TYPE i.
+    DATA lv_deep_create_index TYPE i.
+    DATA lv_action_index TYPE i.
+    DATA lv_delete_index TYPE i.
+    DATA lt_key_values TYPE /iwbep/t_mgw_tech_pairs.
+
+    TYPES: BEGIN OF lty_instance,
+             entity_name    TYPE /iwbep/mgw_tech_name,
+             structured_key TYPE REF TO data,
+             content_id     TYPE string,
+             omit_target    TYPE abap_bool,
+             source         TYPE if_sadl_changeset=>ty_creation_source,
+           END OF lty_instance.
+    DATA lt_instances TYPE STANDARD TABLE OF lty_instance WITH EMPTY KEY.
+
+
+    LOOP AT it_changeset_request INTO DATA(ls_chs) ##INTO_OK.
+      CASE ls_chs-operation_type.
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity OR /iwbep/if_mgw_appl_types=>gcs_operation_type-patch_entity.
+          ADD 1 TO lv_update_index.
+          DATA(ls_update) = it_update[ lv_update_index ].
+          APPEND VALUE #( entity_name = ls_update-entity_id  structured_key = ls_update-rs_entity_data  content_id = ls_chs-content_id ) TO lt_instances.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_entity.
+          ASSIGN it_create[ it_operation_create_index[ operation_no = ls_chs-operation_no ]-create_index ] TO FIELD-SYMBOL(<s_create>).
+          ASSERT sy-subrc = 0.
+          APPEND VALUE #( entity_name = <s_create>-entity_id structured_key = <s_create>-rs_entity_data
+                          content_id  = <s_create>-content_id ) TO lt_instances.
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_deep_entity.
+          ASSIGN it_operation_create_index[ operation_no = ls_chs-operation_no ] TO FIELD-SYMBOL(<s_operation_create_index>).
+          ASSERT sy-subrc = 0.
+          LOOP AT it_create FROM <s_operation_create_index>-create_index TO <s_operation_create_index>-deep_create_index_to ASSIGNING <s_create>.
+            APPEND VALUE #( entity_name = <s_create>-entity_id structured_key = <s_create>-rs_entity_data
+                            source      = <s_create>-source    content_id     = <s_create>-content_id ) TO lt_instances.
+          ENDLOOP.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity.
+          ADD 1 TO lv_delete_index.
+          DATA(ls_delete) = it_delete[ lv_delete_index ].
+          APPEND VALUE #( entity_name = ls_delete-entity_id  structured_key = ls_delete-rs_key_values  content_id = ls_chs-content_id ) TO lt_instances.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-execute_action.
+          ADD 1 TO lv_action_index.
+          DATA(ls_action) = it_action[ lv_action_index ].
+          FIELD-SYMBOLS <t_structured_keys> TYPE ANY TABLE.
+          DATA lr_structured_key TYPE REF TO data.
+          IF ls_action-rt_key_values IS BOUND.
+            ASSIGN ls_action-rt_key_values->* TO <t_structured_keys>.
+            LOOP AT <t_structured_keys> REFERENCE INTO lr_structured_key.
+              APPEND VALUE #( entity_name = ls_action-entity_id  structured_key = lr_structured_key  content_id = ls_chs-content_id ) TO lt_instances.
+            ENDLOOP.
+          ELSEIF NOT ls_chs-content_id IS INITIAL.
+            APPEND VALUE #( entity_name = ls_action-entity_id  content_id = ls_chs-content_id  omit_target = abap_true ) TO lt_instances.
+          ENDIF.
+          DATA(ls_action_md) = mo_sadl_api->get_entity( EXACT #( ls_action-entity_id ) )->get_action( ls_action-name ).
+          IF ls_action_md-return_entity_type = cl_sadl_entity_factory=>co_type-sadl
+          AND NOT ls_action_md-return_entity_id IS INITIAL
+          AND (
+            ls_action_md-return_cardinality = if_sadl_entity=>co_action_return_cardinality-one OR
+            ls_action_md-return_cardinality = if_sadl_entity=>co_action_return_cardinality-zero_to_one ) "return to N not supported for factory actions
+          AND
+           (
+            ls_action_md-kind = if_sadl_entity=>co_action_kind-factory OR
+            ls_action_md-kind = if_sadl_entity=>co_action_kind-activate OR
+            ls_action_md-kind = if_sadl_entity=>co_action_kind-edit OR
+            ls_action_md-kind = if_sadl_entity=>co_action_kind-hierarchy_copy
+           ).
+            DATA(lv_return_entity) = substring_after( val = ls_action_md-return_entity_id sub = '~' ).
+            FIELD-SYMBOLS <t_return_data> TYPE INDEX TABLE.
+            ASSIGN ls_action-r_returning_parameters->* TO <t_return_data>.
+            IF sy-subrc = 0.
+              LOOP AT <t_return_data> REFERENCE INTO lr_structured_key.
+                APPEND VALUE #( entity_name = lv_return_entity structured_key = lr_structured_key
+                                content_id  = ls_chs-content_id
+                                " since draft and active instance are logically identified (JB, discussed with RC)
+                                omit_target = xsdbool( ls_action_md-kind = if_sadl_entity=>co_action_kind-factory OR
+                                                       ls_action_md-kind = if_sadl_entity=>co_action_kind-hierarchy_copy ) )
+                TO lt_instances.
+              ENDLOOP.
+            ENDIF.
+          ENDIF.
+      ENDCASE.
+    ENDLOOP.
+
+    LOOP AT lt_instances INTO DATA(ls_instance).
+      ASSERT ls_instance-entity_name IS NOT INITIAL.
+      IF ls_instance-structured_key IS BOUND.
+        ASSIGN ls_instance-structured_key->* TO FIELD-SYMBOL(<s_structured_key>).
+        lt_key_values = _get_key_values( iv_entity_name = EXACT #( ls_instance-entity_name ) is_data_in = <s_structured_key> ).
+      ENDIF.
+      INSERT VALUE #( entity_name = ls_instance-entity_name key_values  = lt_key_values content_id = ls_instance-content_id
+                      source      = ls_instance-source      omit_target = ls_instance-omit_target )
+      INTO TABLE et_touched_instances.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _convert_path.
+    CLEAR: es_entity_path, et_explicit_parameters.
+
+    _create_map_for_unit_tests( is_gw_entity_path ).
+    cl_sadl_gw_navigation_util=>convert_v2_gw_path_to_sadl( EXPORTING is_gw_entity_path      = is_gw_entity_path
+                                                                      it_entity_set_type_map = mo_entity_set_type_map->mt_map
+                                                            IMPORTING es_entity_path         = es_entity_path ).
+    cl_sadl_gw_navigation_util=>convert_v2_gw_names_to_sadl( EXPORTING io_mdp         = mo_mdp
+                                                             CHANGING  cs_entity_path = es_entity_path ).
+    cl_sadl_gw_navigation_util=>convert_path_and_extract_param( EXPORTING io_sadl_api          = mo_sadl_api
+                                                                IMPORTING et_entity_parameters = et_explicit_parameters
+                                                                CHANGING  xs_entity_path       = es_entity_path ).
+    _forbid_hierarchy( es_entity_path-entity_name ).
+  ENDMETHOD.
+
+
+  METHOD _create_map_for_unit_tests.
+    IF mo_model IS INITIAL. " AUT ONLY
+      mo_entity_set_type_map = cl_sadl_gw_dpc_set_type_map=>create_for_unit_tests( is_gw_entity_path = is_gw_entity_path
+                                                                                   io_mdp            = mo_mdp ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _create_message_util.
+    DATA(lo_callback) = NEW lcl_dpc_for_messages( me ).
+    ro_util = NEW cl_sadl_gw_dpc_messages( lo_callback ).
+  ENDMETHOD.
+
+
+  METHOD _does_entity_support_fetch.
+    CHECK _get_mdp( )->entity_name_exists( iv_entity_name ).
+    DATA(lr_load) = _get_entity_load( iv_entity_name ).
+
+    rv_supports_fetch = cl_sadl_entity_util=>is_fetch_supported( lr_load ).
+  ENDMETHOD.
+
+
+  METHOD _execute_function.
+    TRY.
+        _set_supported_features( io_tech_request_context ).
+        _prepare_execute_action( EXPORTING io_tech_request_context = io_tech_request_context
+                                 IMPORTING es_function             = DATA(ls_function)
+                                           er_source_es_key_data   = DATA(lr_source_es_key_data)
+                                           er_action_param         = DATA(lr_action_param)
+                                           er_ret_data             = DATA(lr_ret_data) ).
+
+        DATA(lo_runtime) = _get_transact_runtime( ls_function-source_entity_name ).
+
+        FIELD-SYMBOLS <t_return_data> TYPE STANDARD TABLE.
+        ASSIGN lr_ret_data->* TO <t_return_data>.
+
+        DATA(lr_keys) = _get_data_table_container( iv_entity_name = ls_function-source_entity_name ).
+        FIELD-SYMBOLS <t_keys> TYPE STANDARD TABLE.
+        ASSIGN lr_keys->* TO <t_keys>.
+        IF lr_source_es_key_data IS BOUND.
+          ASSIGN lr_source_es_key_data->* TO FIELD-SYMBOL(<s_key>).
+          APPEND <s_key> TO <t_keys>.
+        ENDIF.
+
+        DATA(lo_sadl_entity) = mo_sadl_api->get_entity( ls_function-source_entity_name ).
+        DATA(ls_action) = lo_sadl_entity->get_action( ls_function-action_name ).
+        DATA(lt_req_elems_from_provider) = mo_odata_runtime->get_operation_requested_elems( is_operation = ls_action
+                                                                                            io_sadl_api  = mo_sadl_api ).
+
+        ASSIGN lr_action_param->* TO FIELD-SYMBOL(<s_params>). " When we have no param the ref refers to CHAR1
+        lo_runtime->execute( EXPORTING iv_action_name          = ls_function-action_name
+                                       i_action_parameters     = <s_params>
+                                       it_key_values           = <t_keys>
+                                       it_requested_elements   = lt_req_elems_from_provider
+                             IMPORTING et_data                 = <t_return_data>
+                                       et_failed               = DATA(lt_failed)
+                                       ev_static_action_failed = DATA(lv_static_action_failed)
+                                       ev_failure_reason       = DATA(lv_failure_reason) ).
+
+        DATA(lo_message_handler) = cl_sadl_changeset_factory=>get_sadl_message_handler( ).
+
+        IF lv_static_action_failed = abap_true OR lt_failed IS NOT INITIAL.
+          IF <s_key> IS ASSIGNED.
+            DATA(lt_key_values) = _get_key_values( iv_entity_name = ls_function-source_entity_name is_data_in = <s_key> ).
+          ENDIF.
+          _raise_business_exception( io_sadl_message_handler = lo_message_handler
+                                     iv_reason               = lv_failure_reason
+                                     it_touched_instances    = VALUE #( ( entity_name = ls_function-source_entity_name
+                                                                          key_values  = lt_key_values ) ) ).
+        ENDIF.
+
+        " post-processing: read state messages and denormalized fields of returned entity
+        IF lr_ret_data IS BOUND.
+          IF <t_return_data> IS NOT INITIAL.
+            DATA(lr_action_returning_par) = REF #( <t_return_data>[ 1 ] ).
+          ENDIF.
+        ENDIF.
+
+        DATA(lo_dpc_callback) = NEW lcl_dpc_for_batch( me ).
+        DATA(lo_dpc_batch) = NEW cl_sadl_gw_dpc_batch( lo_dpc_callback ).
+
+        IF mo_context IS BOUND. " always except in TC_SADL_GW_SB_CODE_GENERATION
+          DATA(lo_message_container) = /iwbep/if_mgw_conv_srv_runtime~get_message_container( ).
+        ENDIF.
+
+        DATA(lv_message_mode) = get_message_mode( io_tech_request_context->get_request_headers( ) ).
+        DATA(ls_batch_function) = VALUE ty_batch_function( metadata = ls_function source_data = lr_source_es_key_data ).
+        _postprocess_action( EXPORTING is_function             = ls_batch_function
+                                       ir_action_returning_par = lr_action_returning_par
+                                       io_dpc_batch            = lo_dpc_batch
+                                       iv_message_mode         = lv_message_mode
+                             IMPORTING er_gw_action_ret_data   = er_data ).
+
+        lo_dpc_batch->read_modified_entities( io_sadl_gw_odata_runtime  = mo_odata_runtime
+                                              io_sadl_metadata_provider = mo_mdp ).
+
+        lo_message_handler->get_messages( IMPORTING et_messages = DATA(lt_sadl_messages) ).
+        lo_message_handler->clear( ).
+
+        _postprocess_action_messages( EXPORTING is_function             = ls_batch_function
+                                                io_message_container    = lo_message_container
+                                                ir_gw_action_ret_data   = er_data
+                                                iv_is_single_operation  = abap_true
+                                                iv_transition_msgs_only = abap_false " makes no difference for single operation (if true, state msgs anyway haven't been read)
+                                      CHANGING  ct_sadl_messages        = lt_sadl_messages ).
+
+        " add remaining transition messages (those with locations which couldn't be assigned to single operations) to first operation
+        IF lt_sadl_messages IS NOT INITIAL.
+          NEW cl_sadl_gw_dpc_messages( lo_dpc_callback )->add_transition_msgs_to_header( io_gw_message_container = lo_message_container
+                                                                                         it_sadl_messages        = lt_sadl_messages
+                                                                                         iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc ).
+        ENDIF.
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD _fill_extended_result.
+    IF mo_dbi IS BOUND.
+      DATA(ls_extended_result) = mo_dbi->get_extended_result( ).
+      cs_response-age = ls_extended_result-data_age.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _forbid_hierarchy.
+    IF iv_entity_name IS NOT INITIAL. " in case of non-SADL entities
+      DATA(lr_entity_load) = _get_entity_load( iv_entity_name ).
+      IF lr_entity_load->hierarchy_metadata-hierarchy_name IS NOT INITIAL.
+        RAISE EXCEPTION cx_sadl_gw_hierarchy_not_impl=>get_hierarchy_not_implemented(
+          entity               = iv_entity_name
+          entity_external_name = lr_entity_load->sadl_entity-external_name
+          hierarchy            = lr_entity_load->hierarchy_metadata-hierarchy_name ).
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_action_key_values.
+    ASSIGN ir_from_data->* TO FIELD-SYMBOL(<s_data>).
+    rt_action_key_values = _get_key_values( iv_entity_name = iv_for_entity
+                                            is_data_in     = <s_data> ).
+  ENDMETHOD.
+
+
+  METHOD _get_change_state_element.
+    ev_is_exposure = abap_false.
+    TRY.
+        DATA(lr_load) = _get_entity_load( iv_entity_name ).
+        ev_is_exposure = lr_load->is_exposure.
+        IF lr_load->is_exposure = abap_true.
+          IF lr_load->sadl_entity-local_change_state_element IS NOT INITIAL.
+            rv_change_state_element = lr_load->sadl_entity-local_change_state_element.
+          ENDIF.
+        ENDIF.
+      CATCH cx_sadl_static INTO DATA(load_provisioning_error).
+        RAISE EXCEPTION cx_sadl_no_check_elevator=>for( load_provisioning_error ).
+      CATCH cx_sadl_entity.
+        RETURN.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD _get_count.
+    IF iv_count > iv_skip.
+      rv_count = iv_count - iv_skip.
+      IF iv_top IS NOT INITIAL AND rv_count > CONV i( iv_top ).
+        rv_count = iv_top.
+      ENDIF.
+    ELSE.
+      rv_count = 0.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_create_provided_elements.
+    DATA(lo_element_provider) = cl_sadl_gw_dpc_crea_elem_prov=>get_instance(
+      io_sadl_api                  = mo_sadl_api
+      io_mdp                       = mo_mdp
+      io_tech_request_context      = io_tech_request_context
+      iv_provided_elements_enabled = ms_runtime_features-provided_properties ).
+    rt_provided_elements = lo_element_provider->get_provided_elements_4_root( iv_entity_name ).
+  ENDMETHOD.
+
+
+  METHOD _get_creation_source_info.
+    CLEAR: ev_source_entity_name, er_source_key, ev_association_name.
+    DATA(lt_navigation_path) = io_tech_request_context->get_navigation_path( ).
+    IF lt_navigation_path IS NOT INITIAL.
+      cl_sadl_assert=>equals( act = lines( lt_navigation_path ) exp = 1 ).
+      DATA(lv_source_set_name) = io_tech_request_context->get_source_entity_set_name( ).
+      ev_source_entity_name = mo_mdp->odata_v2_get_entity_for_eset( iv_entity_set_name            = CONV #( lv_source_set_name )
+                                                                    iv_raise_exceptn_if_not_found = abap_true ).
+      DATA(lo_mapper) = mo_mdp->odata_v2_get_assoc_mapper( ev_source_entity_name ).
+      ev_association_name = lo_mapper->assoc_name_for_nav_property( CONV #( lt_navigation_path[ 1 ]-nav_prop ) ).
+      er_source_key = _get_data_line_container( iv_entity_name = ev_source_entity_name ).
+      ASSIGN er_source_key->* TO FIELD-SYMBOL(<s_source_key>).
+      cl_sadl_gw_key_converter=>get_conv_srckey_from_crea_requ( EXPORTING io_request    = io_tech_request_context
+                                                                IMPORTING es_key_values = <s_source_key> ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_data_line_container.
+    TRY.
+        _init( ).
+        IF iv_entity_name IS NOT INITIAL.
+          DATA(lv_entity_name) = iv_entity_name.
+        ELSE.
+          lv_entity_name = _get_sadl_name_for_set( iv_entity_set ).
+        ENDIF.
+
+        _refuse_get_4_param_entity_set( iv_entity_set = iv_entity_set iv_entity_name = lv_entity_name ).
+
+        rr_data_line_container = mo_mdp->create_data_line_container( lv_entity_name ).
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD _get_data_table_container.
+    TRY.
+        _init( ).
+        IF iv_entity_name IS NOT INITIAL.
+          DATA(lv_entity_name) = iv_entity_name.
+        ELSE.
+          lv_entity_name = _get_sadl_name_for_set( iv_entity_set ).
+        ENDIF.
+
+        _refuse_get_4_param_entity_set( iv_entity_set = iv_entity_set iv_entity_name = lv_entity_name ).
+
+        rr_data_table_container = mo_mdp->create_data_table_container( lv_entity_name ).
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD _get_deep_data_line_container.
+    TRY.
+        _init( ).
+        IF iv_entity_name IS NOT INITIAL.
+          DATA(lv_entity_name) = iv_entity_name.
+        ELSE.
+          lv_entity_name = _get_sadl_name_for_set( iv_entity_set ).
+        ENDIF.
+        rr_data_line_container = cl_sadl_gw_container_util=>get_deep_line_container(
+          iv_entity_name                = lv_entity_name
+          io_expand                     = io_expand
+          iv_sub_entity_w_crea_val_ctrl = iv_with_create_value_ctrl_flds
+          io_mdp                        = mo_mdp ).
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD _get_deep_data_table_container.
+    TRY.
+        _init( ).
+*        IF iv_entity_name IS NOT INITIAL.
+        DATA(lv_entity_name) = iv_entity_name.
+*        ELSE.
+*          lv_entity_name = _get_sadl_name_for_set( iv_entity_set ).   <--- not needed
+*        ENDIF.
+        rr_data_table_container = cl_sadl_gw_container_util=>get_deep_table_container( iv_entity_name = lv_entity_name
+                                                                                       io_expand      = io_expand
+                                                                                       io_mdp         = mo_mdp ).
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD _get_entity.
+    io_query_options->get_entity_path( IMPORTING es_entity_path = DATA(ls_entity_path) ).
+
+    DATA(lo_sadl_runtime) = mo_sadl_api->get_runtime( ls_entity_path-entity_name ).
+    mo_odata_runtime->get_entity( EXPORTING io_query_options = io_query_options
+                                            io_sadl_rt       = lo_sadl_runtime
+                                            io_mdp           = mo_mdp
+                                  IMPORTING es_data          = es_data
+                                            ev_count         = DATA(lv_count) ).
+    IF iv_suppress_exceptions = abap_false.
+      IF lv_count = 0.
+        " check whether this is a navigation: Lv_count = 0 is allowed for associations with target cardinality 0..1
+        " Probably the 100% correct behavior would be to throw an exception if the association has cardinality 'to 1' and not throw
+        " it for cardinality 'to 0..1'. But interpreting the model is pretty complicated (association, navi property, association set,
+        " left or right-end cardinality, ...
+        IF ls_entity_path-navigation_steps IS INITIAL.
+          RAISE EXCEPTION TYPE /iwbep/cx_mgw_busi_exception
+            EXPORTING
+              textid           = /iwbep/cx_mgw_busi_exception=>resource_not_found
+              entity_type      = _get_type_name( ls_entity_path-entity_name )
+              http_status_code = /iwbep/cx_mgw_busi_exception=>gcs_http_status_codes-not_found.
+        ENDIF.
+      ELSEIF lv_count > 1.
+        RAISE EXCEPTION TYPE /iwbep/cx_mgw_busi_exception
+          EXPORTING
+            textid      = /iwbep/cx_mgw_busi_exception=>resource_duplicate
+            entity_type = _get_type_name( ls_entity_path-entity_name ).
+      ENDIF.
+    ENDIF.
+    IF lv_count = 1.
+      DATA(lt_key_values) = _get_key_values( iv_entity_name = ls_entity_path-entity_name
+                                             is_data_in     = es_data ).
+      IF io_query_options->get_message_mode( ) <> if_sadl_message_options=>co_mode-none.
+        _add_messages_to_header( io_message_handler = lo_sadl_runtime->if_sadl_entity_transactional~get_message_handler( )
+                                 it_key_values      = lt_key_values
+                                 iv_entity_name     = ls_entity_path-entity_name ).
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_entityset.
+    CLEAR: et_data, es_response_context, eo_query_options.
+
+    cl_sadl_run_time_util=>start( cl_sadl_run_time_util=>cs_component-sadl ).
+
+    TRY.
+        _check_no_cached_req_attempt( io_tech_request_context ).
+        _init_dbi( io_tech_request_context->get_request_headers( ) ).
+
+        _init( ).
+        _get_entity_set_request_detail( EXPORTING io_tech_request_context     = io_tech_request_context
+                                        IMPORTING es_entity_path              = DATA(ls_req_entity_path)
+                                                  ev_top                      = DATA(lv_req_top)
+                                                  ev_skip                     = DATA(lv_req_skip)
+                                                  ev_has_count                = DATA(lv_req_has_count)
+                                                  ev_has_inline_count         = DATA(lv_req_has_inline_count)
+                                                  et_order_by                 = DATA(lt_req_order_by)
+                                                  eo_filter                   = DATA(lo_req_filter)
+                                                  eo_filter_tree              = DATA(lo_req_filter_tree)
+                                                  ev_search_string            = DATA(lv_req_search_string)
+                                                  et_requested_with_mandatory = DATA(lt_requested_with_mandatory)
+                                                  eo_temporal_perspective     = DATA(lo_temporal_perspective)
+                                                  ev_message_mode             = DATA(lv_message_mode) ).
+        _convert_path( EXPORTING is_gw_entity_path      = ls_req_entity_path
+                       IMPORTING es_entity_path         = DATA(ls_entity_path)
+                                 et_explicit_parameters = DATA(lt_explicit_parameters) ).
+
+        DATA(lo_query_options) = cl_sadl_gw_dpc_helper=>get_query_options_entity_set(
+          io_sadl_api                 = mo_sadl_api
+          is_entity_path              = ls_entity_path
+          io_mdp                      = mo_mdp
+          io_model                    = mo_model
+          io_query_control            = me
+          io_extension_api            = mo_extension_api
+          iv_top                      = lv_req_top
+          iv_skip                     = lv_req_skip
+          iv_has_count                = lv_req_has_count
+          iv_has_inline_count         = lv_req_has_inline_count
+          it_order_by                 = lt_req_order_by
+          io_filter                   = lo_req_filter
+          io_filter_tree              = lo_req_filter_tree
+          iv_search_string            = lv_req_search_string
+          it_requested_with_mandatory = lt_requested_with_mandatory
+          io_temporal_perspective     = lo_temporal_perspective
+          it_explicit_parameters      = lt_explicit_parameters
+          io_entity_set_type_map      = mo_entity_set_type_map
+          iv_message_mode             = lv_message_mode ).
+
+        IF io_expand_level IS BOUND.
+          io_expand_level->add_foreign_keys_to_reqested( lo_query_options ).
+          IF lv_message_mode = if_sadl_message_options=>co_mode-all.
+            lo_query_options->set_message_read_access_id( gv_message_read_access_id ).
+          ENDIF.
+        ENDIF.
+        DATA(lv_entity_name) = lo_query_options->get_entity_name( ).
+        DATA(lo_sadl_runtime) = mo_sadl_api->get_runtime( lv_entity_name ).
+
+        mo_odata_runtime->get_entity_set( EXPORTING io_query_options = lo_query_options
+                                                    io_sadl_rt       = lo_sadl_runtime
+                                                    io_mdp           = mo_mdp
+                                                    io_dbi           = mo_dbi
+                                          IMPORTING et_data          = et_data
+                                                    ev_count         = DATA(lv_count) ).
+
+        eo_query_options = lo_query_options. " store QueryOptions instance for expand
+        _add_messages_to_header( io_message_handler = lo_sadl_runtime->if_sadl_entity_transactional~get_message_handler( )
+                                 iv_entity_name     = lv_entity_name ).
+        IF lv_req_has_inline_count = abap_true.
+          es_response_context-inlinecount = lv_count.
+        ENDIF.
+        IF lv_req_has_count = abap_true.
+          es_response_context-count = _get_count( iv_count = lv_count
+                                                  iv_top   = lv_req_top
+                                                  iv_skip  = lv_req_skip ).
+        ENDIF.
+        _fill_extended_result( CHANGING cs_response = es_response_context ).
+      CATCH BEFORE UNWIND cx_sadl_static cx_sadl_contract_violation cx_sadl_no_check INTO DATA(lx_sadl).
+        mo_exception_converter->convert_to_gw_exc_or_handle( lx_sadl ).
+    ENDTRY.
+
+    cl_sadl_run_time_util=>stop( cl_sadl_run_time_util=>cs_component-sadl ).
+    cl_sadl_run_time_util=>get_times( IMPORTING ev_auth = DATA(lv_auth) ev_db = DATA(lv_db) ev_sadl = DATA(lv_sadl) ). " app cannot be set with set_app_time_breakdown( )
+    cl_sadl_run_time_util=>reset( ).
+    /iwbep/cl_sutil_runtime=>get_instance( )->set_app_time_breakdown( iv_gwappfw_time = lv_sadl iv_gwappdb_time = lv_db iv_gwappext_time = lv_auth ).
+  ENDMETHOD.
+
+
+  METHOD _get_entity_elements.
+    mo_sadl_api->get_entity( iv_entity_name )->get_elements( IMPORTING et_elements = et_elements ).
+  ENDMETHOD.
+
+
+  METHOD _get_entity_load.
+    rr_load = _get_mdp( )->get_entity_load( iv_entity_name ).
+    IF cl_sadl_dev_prototypes=>odatav4_containment( ).
+      ASSERT rr_load->odata_entity_set_suppressed = abap_false. "containment by annotation not supported for V2 - should not compile anyway
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_entity_request_detail.
+*    cl_sadl_run_time_util=>stop( cl_sadl_run_time_util=>cs_component-sadl ). " currently we set statistics details only for getEntitySet
+    es_gw_entity_path-set_name         = io_tech_request_context->get_entity_set_name( ).
+    es_gw_entity_path-type_name        = io_tech_request_context->get_entity_type_name( ).
+    es_gw_entity_path-source_set_name  = io_tech_request_context->get_source_entity_set_name( ).
+    es_gw_entity_path-source_type_name = io_tech_request_context->get_source_entity_type_name( ).
+    es_gw_entity_path-t_navigation     = io_tech_request_context->get_navigation_path( ).
+    et_requested_with_mandatory        = io_tech_request_context->get_select_entity_properties( ).
+    ev_message_mode                    = get_message_mode( io_tech_request_context->get_request_headers( ) ).
+*    cl_sadl_run_time_util=>start( cl_sadl_run_time_util=>cs_component-sadl ).
+
+    DATA(temporal_perspective) = cl_sadl_temporal_perspective=>create_neutral( ).
+    io_tech_request_context->get_at( IMPORTING ev_at = DATA(lv_temporal_at_unconverted) ).
+    temporal_perspective->incorporate_odata_v2_query_opt( iv_custom_query_option_at = lv_temporal_at_unconverted ).
+    eo_temporal_perspective = temporal_perspective.
+
+    cl_sadl_gw_key_converter=>get_srckey_from_entity_request( " available, if navigation is requested
+      EXPORTING
+        io_request   = io_tech_request_context
+      IMPORTING
+        et_keys      = es_gw_entity_path-t_source_key
+        eo_converter = es_gw_entity_path-source_key_converter ).
+    DATA(lv_entity_name) = _get_sadl_name_for_set( CONV #( es_gw_entity_path-set_name ) ).
+    cl_sadl_gw_key_converter=>get_key_from_entity_request(  " available, if no navigation is requested
+      EXPORTING
+        io_request     = io_tech_request_context
+        io_sadl_api    = mo_sadl_api
+        iv_entity_name = lv_entity_name
+      IMPORTING
+        et_keys        = es_gw_entity_path-t_key ).
+  ENDMETHOD.
+
+
+  METHOD _get_entity_set_request_detail.
+    cl_sadl_gw_key_converter=>get_srckey_from_entset_request( EXPORTING io_request   = io_tech_request_context
+                                                              IMPORTING et_keys      = es_entity_path-t_source_key
+                                                                        eo_converter = es_entity_path-source_key_converter ).
+
+*    cl_sadl_run_time_util=>stop( cl_sadl_run_time_util=>cs_component-sadl ).
+    cl_sadl_run_time_util=>start( cl_sadl_run_time_util=>cs_component-ext ).
+    es_entity_path-source_set_name  = io_tech_request_context->get_source_entity_set_name( ).
+    es_entity_path-source_type_name = io_tech_request_context->get_source_entity_type_name( ).
+    es_entity_path-t_navigation     = io_tech_request_context->get_navigation_path( ).
+    es_entity_path-set_name         = io_tech_request_context->get_entity_set_name( ).
+    es_entity_path-type_name        = io_tech_request_context->get_entity_type_name( ).
+    ev_top = io_tech_request_context->get_top( ).
+    ev_message_mode                 = get_message_mode( io_tech_request_context->get_request_headers( ) ).
+    IF ev_top > cl_abap_math=>max_int4.
+      RAISE EXCEPTION TYPE cx_sadl_gw_contract_violation EXPORTING textid = cx_sadl_gw_contract_violation=>top_exceeds_boundaries.
+    ENDIF.
+    ev_skip = io_tech_request_context->get_skip( ). " <-- integer value cannot be greater than its maximum
+    ev_has_count                = io_tech_request_context->has_count( ).
+    ev_has_inline_count         = io_tech_request_context->has_inlinecount( ).
+    et_order_by                 = io_tech_request_context->get_orderby( ).
+    eo_filter                   = io_tech_request_context->get_filter( ).
+    " conversion exit range function (e.g. conversion_exit_cunit_range_i, ...alpha_range_i) of property is used to convert the filter
+    " but only for the filter functions startswith and endswith
+    eo_filter_tree              = io_tech_request_context->get_filter_expression_tree_con( ).
+
+    ev_search_string            = io_tech_request_context->get_search_string( ).
+    et_requested_with_mandatory = io_tech_request_context->get_select_entity_properties( ).
+
+    cl_sadl_run_time_util=>stop( cl_sadl_run_time_util=>cs_component-ext ).
+*    cl_sadl_run_time_util=>start( cl_sadl_run_time_util=>cs_component-sadl ).
+
+    DATA(temporal_perspective) = cl_sadl_temporal_perspective=>create_neutral( ).
+    io_tech_request_context->get_at( IMPORTING ev_at = DATA(lv_temporal_at_unconverted) ).
+    temporal_perspective->incorporate_odata_v2_query_opt( iv_custom_query_option_at = lv_temporal_at_unconverted ).
+    eo_temporal_perspective = temporal_perspective.
+  ENDMETHOD.
+
+
+  METHOD _get_expanded_entity.
+    DATA lr_table TYPE REF TO data.
+    FIELD-SYMBOLS <t_data> TYPE INDEX TABLE.
+
+    ASSIGN ir_entity->* TO FIELD-SYMBOL(<s_data>).
+    DATA(lo_dpc_for_expand) = NEW lcl_dpc_for_expand( io_dpc = me  iv_read_after_batch = abap_false ).
+    DATA(lo_query_options) = _get_query_options_entity( is_entity_path              = is_entity_path
+                                                        it_requested_with_mandatory = it_requested_with_mandatory
+                                                        io_temporal_perspective     = io_temporal_perspective
+                                                        it_explicit_parameters      = it_explicit_parameters
+                                                        iv_message_mode             = iv_message_mode ).
+    lo_query_options->set_privileged( iv_is_privileged ).
+    DATA(lr_source_load) = _get_entity_load( iv_entity_name = is_entity_path-entity_name ).
+
+    IF iv_message_mode = if_sadl_message_options=>co_mode-all.
+      DATA(lv_message_read_access_id) = gv_message_read_access_id.
+    ENDIF.
+
+*----- determine message mode for expand children
+    DATA(lv_exp_message_mode) =  SWITCH #( iv_message_mode WHEN if_sadl_message_options=>co_mode-all
+                                                           THEN if_sadl_message_options=>co_mode-all_except_related
+                                                           ELSE iv_message_mode ).
+
+    DATA(lo_1st_expand_level) = cl_sadl_gw_expand_level=>get_next_v2( io_source_node            = io_expand_node
+                                                                      io_dpc                    = lo_dpc_for_expand
+                                                                      ir_source_load            = lr_source_load
+                                                                      io_mdp                    = mo_mdp
+                                                                      iv_message_mode           = lv_exp_message_mode
+                                                                      iv_message_read_access_id = lv_message_read_access_id
+                                                                      io_message_target         = NEW cl_sadl_gw_v2_msg_trgt_expand(
+                                                                        io_gw_util                 = /iwbep/if_mgw_conv_srv_runtime~get_response_util( )
+                                                                        io_entity_set_mapper       =  mo_entity_set_type_map
+                                                                        iv_expand_base_entity_name = is_entity_path-entity_name ) ).
+
+    IF lo_1st_expand_level IS BOUND.
+      lo_1st_expand_level->add_foreign_keys_to_reqested( lo_query_options ).
+      lo_query_options->set_message_read_access_id( lv_message_read_access_id ).
+    ENDIF.
+    _get_entity( EXPORTING io_query_options       = lo_query_options
+                           iv_suppress_exceptions = iv_suppress_exceptions
+                 IMPORTING es_data                = <s_data> ).
+
+    " expand
+    IF lo_1st_expand_level IS BOUND.
+      CREATE DATA lr_table LIKE TABLE OF <s_data>.
+      ASSIGN lr_table->* TO <t_data>.
+      APPEND <s_data> TO <t_data>.
+      lo_query_options->get_requested_elements( IMPORTING et_elements = DATA(lt_src_elements) ).
+      IF lr_source_load->is_exposure = abap_true.
+        lo_query_options->get_entity_parameters( IMPORTING et_parameters = DATA(lt_parameters) ).
+        READ TABLE lt_parameters INTO DATA(ls_explicit_root_entity_params) WITH KEY entity_alias = is_entity_path-entity_name.
+      ENDIF.
+      lo_1st_expand_level->read_data( ir_source_data                 = lr_table
+                                      is_explicit_root_entity_params = ls_explicit_root_entity_params
+                                      it_requested_src_elements      = lt_src_elements
+                                      io_temporal_perspective        = io_temporal_perspective ).
+      lo_1st_expand_level->merge_data_into_result_record( CHANGING cs_result = <s_data> ).
+      lo_1st_expand_level->get_expanded_clauses( IMPORTING et_expanded_clauses = et_expanded_tech_clauses ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_expanded_entityset_batch.
+    FIELD-SYMBOLS <t_data> TYPE INDEX TABLE.
+
+    IF iv_message_mode = if_sadl_message_options=>co_mode-all.
+      DATA(lv_message_read_access_id) = gv_message_read_access_id.
+    ENDIF.
+
+    DATA(lo_1st_expand_level) = cl_sadl_gw_expand_level=>get_next_v2( io_source_node            = io_expand_node
+                                                                      io_dpc                    = NEW lcl_dpc_for_expand( io_dpc = me  iv_read_after_batch = abap_true )
+                                                                      ir_source_load            = _get_entity_load( iv_entity_name )
+                                                                      io_mdp                    = mo_mdp
+                                                                      iv_message_mode           = iv_message_mode
+                                                                      iv_message_read_access_id = lv_message_read_access_id
+                                                                      io_message_target         = NEW cl_sadl_gw_v2_msg_trgt_expand(
+                                                                                           io_gw_util                   = /iwbep/if_mgw_conv_srv_runtime~get_response_util( )
+                                                                                           io_entity_set_mapper         =  mo_entity_set_type_map
+                                                                                           iv_expand_base_entity_name   = iv_entity_name
+                                                                                           iv_expand_base_is_collection = abap_true ) ).
+
+    ASSIGN ir_entityset->* TO <t_data>.
+    " read root entity data
+    DATA(lo_query_options) = _get_query_opts_eset_for_batch( iv_entity_name              = iv_entity_name
+                                                             it_requested_with_mandatory = VALUE #( ) ).
+    lo_query_options->add_condition_provider( io_condition_provider ).
+    lo_query_options->set_ignore_filter_derivation( abap_true ).
+    DATA(lo_sadl_runtime) = get_sadl_api( )->get_runtime( lo_query_options->get_entity_name( ) ).
+
+    lo_query_options->set_message_mode( iv_message_mode ).
+    lo_query_options->set_message_read_access_id( lv_message_read_access_id ).
+
+    lo_query_options->set_suppress_privil_only_check( ).
+    lo_query_options->set_privileged( iv_is_privileged ).
+
+    mo_odata_runtime->get_entity_set( EXPORTING io_query_options = lo_query_options
+                                                io_sadl_rt       = lo_sadl_runtime
+                                                io_mdp           = mo_mdp
+                                      IMPORTING et_data          = <t_data> ).
+
+    " expand
+    IF <t_data> IS NOT INITIAL AND lo_1st_expand_level IS BOUND.
+      lo_query_options->get_requested_elements( IMPORTING et_elements = DATA(lt_requested_elements) ).
+      lo_query_options->get_entity_parameters( IMPORTING et_parameters = DATA(lt_parameters) ).
+      READ TABLE lt_parameters INTO DATA(ls_params_for_expand) WITH KEY entity_alias = iv_entity_name.
+      lo_1st_expand_level->read_data( ir_source_data                 = ir_entityset
+                                      is_explicit_root_entity_params = ls_params_for_expand
+                                      it_requested_src_elements      = lt_requested_elements
+                                      io_temporal_perspective        = lo_query_options->get_temporal_perspective( )
+*                                     iv_message_mode                = iv_message_mode
+                                    ).
+      lo_1st_expand_level->merge_data_into_result_table( CHANGING ct_result = <t_data> ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_key_values.
+    rt_key_values = cl_sadl_gw_dpc_helper=>get_key_values( iv_entity_name = iv_entity_name
+                                                           is_data_in     = is_data_in
+                                                           io_sadl_api    = mo_sadl_api ).
+  ENDMETHOD.
+
+
+  METHOD _get_mdp.
+    IF mo_mdp IS NOT BOUND.
+      mo_mdp = cl_sadl_mdp_factory=>get_mdp_for_mp( mo_mp ).
+    ENDIF.
+    mo_entity_set_type_map->set_mdp( mo_mdp ).
+    ro_mdp = mo_mdp.
+  ENDMETHOD.
+
+
+  METHOD _get_non_key_elements.
+    CLEAR et_elements.
+    _get_entity_elements( EXPORTING iv_entity_name = iv_entity_name
+                          IMPORTING et_elements    = DATA(lt_elements) ).
+    mo_sadl_api->get_entity( iv_entity_name )->get_primary_key_elements( IMPORTING et_primary_key_elements = DATA(lt_key_elems) ).
+    LOOP AT lt_elements ASSIGNING FIELD-SYMBOL(<s_element>).
+      READ TABLE lt_key_elems WITH KEY table_line = <s_element>-name TRANSPORTING NO FIELDS. "#EC CI_STDSEQ
+      IF sy-subrc <> 0.
+        INSERT <s_element>-name INTO TABLE et_elements.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _get_precondition.
+    rv_instance_precondition-type = if_sadl_changeset=>co_instance_precondition_type-unsupported_condition.
+
+    CHECK is_gateway_conditions-if_none_match IS INITIAL. "If-None-Match is not supported
+
+    IF is_gateway_conditions-if_match IS INITIAL.
+      rv_instance_precondition = VALUE #( type = if_sadl_changeset=>co_instance_precondition_type-none ).
+    ELSE.
+      CHECK lines( is_gateway_conditions-if_match ) = 1. "multi-valued If-Match is not supported (If-Match: W/"'1st tag'",W/"'2nd tag'")
+      ASSIGN is_gateway_conditions-if_match[ 1 ] TO FIELD-SYMBOL(<condition>).
+
+      IF <condition>-any_value = abap_true.
+        rv_instance_precondition = VALUE #( type = if_sadl_changeset=>co_instance_precondition_type-any_exists ).
+      ELSE.
+        CHECK <condition>-weak = abap_true. "strong ETags are not supported
+        CHECK lines( <condition>-tag_values ) = 1. "multi-tags are not supported (If-Match: W/"'charTag',42,X'DEADBEEF'")
+
+        _get_change_state_element( EXPORTING iv_entity_name          = iv_sadl_entity_name
+                                   IMPORTING ev_is_exposure          = DATA(exposure_scenario)
+                                   RECEIVING rv_change_state_element = DATA(local_change_state_element) ).
+        CHECK exposure_scenario = abap_true. "treat non-exposure (MDS) as *not supported* - it should not reach our runtime which would complain
+        ASSIGN <condition>-tag_values[ name = local_change_state_element ]-value TO FIELD-SYMBOL(<change_state>).
+        ASSERT ID sadl_rt_strict_apis SUBKEY 'GW_V2_PROPER_NAME_IN_IF_MATCH_TAG_VALUES'
+         FIELDS iv_sadl_entity_name local_change_state_element
+         CONDITION <change_state> IS ASSIGNED. "Gateway contract
+        IF <change_state> IS NOT ASSIGNED.
+          cl_sadl_todo_marker=>todo( 'ONCE GW ALWAYS PASSES PROPER NAME THEN ELIMINATE THIS FALLBACK' ).
+          ASSIGN <condition>-tag_values[ 1 ]-value TO <change_state>.
+        ENDIF.
+
+        rv_instance_precondition = VALUE #( type         = if_sadl_changeset=>co_instance_precondition_type-is_matching_change_state
+                                            change_state = <change_state> ).
+
+        IF rv_instance_precondition-change_state CP `'` && cl_sadl_etag=>prefix && `*'`.
+          rv_instance_precondition-change_state = substring( val = rv_instance_precondition-change_state off = 1 len = strlen( rv_instance_precondition-change_state ) - 2 ).
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_query_options_entity.
+    DATA(lv_entity_type_name) = _get_type_name( is_entity_path-entity_name ).
+    DATA(lo_sadl_entity) = mo_sadl_api->get_entity( is_entity_path-entity_name ).
+    ro_query_options = cl_sadl_gw_dpc_helper=>get_query_options_entity( io_sadl_entity              = lo_sadl_entity
+                                                                        iv_entity_name              = is_entity_path-entity_name
+                                                                        iv_entity_type_name         = lv_entity_type_name
+                                                                        it_requested_with_mandatory = it_requested_with_mandatory
+                                                                        io_model                    = mo_model
+                                                                        io_mdp                      = mo_mdp
+                                                                        io_temporal_perspective     = io_temporal_perspective
+                                                                        iv_message_mode             = iv_message_mode ).
+    IF it_explicit_parameters IS NOT INITIAL.
+      ro_query_options->set_entity_parameters( it_explicit_parameters ).
+    ENDIF.
+    cl_sadl_gw_helper_analytics=>set_analytical_metadata( iv_entity_type   = lv_entity_type_name
+                                                          io_query_options = ro_query_options
+                                                          io_model         = mo_model ).
+    ro_query_options->set_entity_path( is_entity_path ).
+
+    " application: set query options
+    IF ro_query_options->is_exposure_type( ) <> abap_true. " In exposure case, query options shall not be set
+      cl_sadl_run_time_util=>start( cl_sadl_run_time_util=>cs_component-app ).
+      if_sadl_gw_query_control~set_query_options( iv_entity_set    = is_entity_path-entity_name
+                                                  io_query_options = ro_query_options ).
+      IF mo_extension_api IS BOUND.
+        TRY.
+            mo_extension_api->add_query_options( iv_entity_name   = lv_entity_type_name
+                                                 io_query_options = ro_query_options ).
+          CATCH cx_cfd_odata_runtime INTO DATA(lx).
+            RAISE EXCEPTION TYPE lcx_internal_error EXPORTING previous = lx.
+        ENDTRY.
+      ENDIF.
+      cl_sadl_run_time_util=>stop( cl_sadl_run_time_util=>cs_component-app ).
+    ENDIF.
+
+    cl_sadl_gw_helper_analytics=>resolve_anly_ids_from_path( io_query_options       = ro_query_options
+                                                             io_entity_set_type_map = mo_entity_set_type_map
+                                                             io_mdp                 = mo_mdp
+                                                             io_model               = mo_model ).
+    cl_sadl_gw_dpc_helper=>check_query_options( io_sadl_entity   = lo_sadl_entity
+                                                io_query_options = ro_query_options ).
+
+    cl_sadl_gw_feat_toggle_reduct=>apply_to_query_options( io_mdp           = mo_mdp
+                                                           io_sadl_entity   = lo_sadl_entity
+                                                           io_query_options = ro_query_options ).
+  ENDMETHOD.
+
+
+  METHOD _get_query_opts_eset_for_batch.
+    ro_query_options = cl_sadl_gw_dpc_helper=>get_query_options_entity_set(
+      io_sadl_api                 = mo_sadl_api
+      is_entity_path              = VALUE #( entity_name = iv_entity_name )
+      io_mdp                      = mo_mdp
+      io_model                    = mo_model
+      io_query_control            = me
+      io_extension_api            = mo_extension_api
+      it_requested_with_mandatory = it_requested_with_mandatory
+      it_explicit_parameters      = VALUE #( )
+      io_entity_set_type_map      = mo_entity_set_type_map
+      iv_message_mode             = if_sadl_message_options=>co_mode-none ).
+  ENDMETHOD.
+
+
+  METHOD _get_sadl_name_for_set.
+    rv_sadl_name = mo_mdp->odata_v2_get_entity_for_eset( CONV #( iv_entity_set ) ).
+    IF rv_sadl_name IS INITIAL.
+      rv_sadl_name = iv_entity_set.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_set_for_sadl_name.
+    rv_entity_set = mo_mdp->odata_v2_get_eset_for_entity( iv_sadl_name ).
+    IF rv_entity_set IS INITIAL.
+      rv_entity_set = iv_sadl_name.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_transact_runtime.
+    ro_runtime = mo_sadl_api->get_runtime( iv_entity_name ).
+  ENDMETHOD.
+
+
+  METHOD _get_type_name .
+    rv_type_name = mo_entity_set_type_map->if_sadl_gw_dpc_set_type_map~get_entity_type_name( iv_entity_name = iv_entity_name ).
+  ENDMETHOD.
+
+
+  METHOD _init.
+    _init_mp( ).
+    _get_mdp( ).
+    IF mo_sadl_api IS NOT BOUND.
+      mo_odata_runtime = cl_sadl_gw_odata_runtime_fct=>create( ).
+      mo_sadl_api = cl_sadl_entity_int_api_factory=>create( mo_mdp ).
+    ENDIF.
+    IF mo_context IS BOUND AND mo_model IS NOT BOUND.
+      mo_model = get_model( ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _init_dbi.
+    mo_dbi = cl_sadl_dbi=>create( it_request_headers ).
+  ENDMETHOD.
+
+
+  METHOD _init_mp.
+    IF mo_mp IS NOT BOUND.
+      IF mo_model IS INITIAL.
+        TRY.
+            mo_model = get_model( ).
+          CATCH /iwbep/cx_mgw_tech_exception INTO DATA(lx).
+            RAISE EXCEPTION TYPE cx_sadl_static EXPORTING previous = lx.
+        ENDTRY.
+      ENDIF.
+      mo_entity_set_type_map = cl_sadl_gw_dpc_set_type_map=>create_from_model( io_model = mo_model ).
+      mo_mp = get_mp( it_mds_set_type_map_for_flx = mo_entity_set_type_map->mt_map ).
+      mo_exception_converter->set_unconvertable_responsible( mo_mp->get_responsible_dev_object( ) ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _is_exposure_entity_with_bdef.
+    DATA(lr_load) = mo_mdp->get_entity_load( iv_entity_name ).
+    IF lr_load->is_exposure = abap_true
+    AND lr_load->ref_entity_type = `CDS`.
+      DATA(lr_node) = mo_mdp->get_node( iv_entity_name ).
+      IF lr_node->ref_entity_type = `CDS`.
+        IF cl_sadl_crud_runtime_util=>has_bdef( CONV #( lr_node->ref_entity_id ) ). " initial in the CDS/BOPF case!
+          rv_is_exposure_with_bdef = abap_true.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _is_function.
+    CLEAR rv_is_function.
+    DATA ls_function TYPE ty_action_type_info.
+    ls_function-function_import_name = io_tech_request_context->get_function_import_name( ).
+    ls_function-action_name = mo_mdp->odata_v2_get_action_for_fimprt( EXPORTING iv_function_import_name = CONV #( ls_function-function_import_name )
+                                                                      IMPORTING ev_entity_name          = ls_function-source_entity_name ).
+    DATA(lo_sadl_entity) = mo_sadl_api->get_entity( ls_function-source_entity_name ).
+    DATA(ls_function_md) = lo_sadl_entity->get_action( ls_function-action_name ).
+    rv_is_function = ls_function_md-read_only.
+  ENDMETHOD.
+
+
+  METHOD _postprocess_action.
+    get_action_return_data_type( EXPORTING is_function     = is_function-metadata
+                                 IMPORTING er_data         = er_gw_action_ret_data
+                                           ev_is_structure = DATA(lv_is_structure) ).
+    IF ir_action_returning_par IS BOUND.
+      FIELD-SYMBOLS <ret_data> TYPE data.
+      ASSIGN ir_action_returning_par->* TO <ret_data>.
+      IF <ret_data> IS NOT INITIAL.
+        map_action_return_data_to_sadl( iv_target_entity_name = is_function-metadata-target_entity_name
+                                        iv_source_entity_name = is_function-metadata-source_entity_name
+                                        iv_action_name        = is_function-metadata-action_name
+                                        i_ret_data            = <ret_data>
+                                        iv_is_structure       = lv_is_structure
+                                        ir_data               = er_gw_action_ret_data ).
+        IF is_function-metadata-target_entity_name IS NOT INITIAL.
+          " re-read the data with the keys from the BO action's return data. Needed
+          " - in order to get current data after Save
+          " - in order to fill de-normalized text fields, field control helper fields, calculated fields...
+          _add_action_ret_data_4_reread( iv_is_structure = lv_is_structure
+                                         is_function     = is_function-metadata
+                                         ir_data_in      = er_gw_action_ret_data
+                                         io_dpc_batch    = io_dpc_batch
+                                         iv_message_mode = iv_message_mode ).
+        ENDIF.
+      ENDIF.
+    ENDIF.
+
+    " for complex return types or Void, read state messages of binding entity
+    IF is_function-metadata-target_entity_name IS INITIAL AND is_function-source_data IS BOUND
+        AND ( iv_message_mode = if_sadl_message_options=>co_mode-all OR iv_message_mode = if_sadl_message_options=>co_mode-all_except_related ).
+      ASSIGN is_function-source_data->* TO FIELD-SYMBOL(<s_source_data>).
+      io_dpc_batch->register_4_read_state_messages( iv_entity_set   = is_function-metadata-source_entity_name
+                                                    is_entity_key   = <s_source_data>
+                                                    iv_message_mode = iv_message_mode ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD _postprocess_action_messages.
+    IF ct_sadl_messages IS NOT INITIAL.
+      DATA(lv_has_target) = xsdbool( is_function-metadata-target_entity_name IS NOT INITIAL ).
+
+      DATA(lv_get_messages_for_entity) = SWITCH #( lv_has_target WHEN abap_true THEN is_function-metadata-target_entity_name
+                                                                                ELSE is_function-metadata-source_entity_name ).
+
+      IF lv_has_target = abap_true AND ir_gw_action_ret_data IS BOUND.
+        DATA(lo_datadesc) = cl_abap_datadescr=>describe_by_data_ref( ir_gw_action_ret_data ).
+        IF lo_datadesc IS NOT INSTANCE OF cl_abap_tabledescr.
+          DATA(lv_is_structure) = abap_true.
+        ENDIF.
+      ENDIF.
+      DATA(lr_action_key_data) = COND #( WHEN lv_has_target = abap_false      THEN is_function-source_data  " message target relative to action source (see https://wiki.wdf.sap.corp/wiki//x/p_QxY)
+                                         WHEN lv_has_target = abap_true
+                                              AND lv_is_structure = abap_true THEN ir_gw_action_ret_data ). " message target relative to action target. lv_is_structure = false is not really relevant,
+      " because return cardinality (ZERO_)TO_MANY is not supported at least by in Service Bindings
+
+      IF lr_action_key_data IS BOUND.
+        DATA(lt_action_key_values) = _get_action_key_values( iv_for_entity = lv_get_messages_for_entity
+                                                             ir_from_data  = lr_action_key_data ).
+      ENDIF.
+
+      _create_message_util( )->add_messages_for_entity( EXPORTING io_gw_message_container = io_message_container
+                                                                  it_key_values           = lt_action_key_values
+                                                                  iv_entity_name          = lv_get_messages_for_entity
+                                                                  iv_is_single_operation  = iv_is_single_operation
+                                                                  iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc
+                                                                  iv_transition_msgs_only = iv_transition_msgs_only
+                                                        CHANGING  ct_sadl_messages        = ct_sadl_messages ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _postprocess_changeset_messags.
+    DATA lv_function_index TYPE i.
+    DATA lv_delete_index TYPE i.
+
+    io_sadl_message_handler->get_messages( IMPORTING et_messages = DATA(lt_sadl_messages) ).
+    io_sadl_message_handler->clear( ).
+
+    IF lines( it_changeset_request ) = 1.
+      DATA(lv_is_single_operation) = abap_true.
+    ENDIF.
+
+    LOOP AT it_changeset_request ASSIGNING FIELD-SYMBOL(<s_chs>).
+      DATA(lv_index) = sy-tabix.
+      ASSIGN it_changeset_response[ lv_index ] TO FIELD-SYMBOL(<s_response>).
+      IF <s_response>-entity_data IS BOUND.
+        ASSIGN <s_response>-entity_data->* TO FIELD-SYMBOL(<s_response_data>).
+      ELSE.
+        UNASSIGN <s_response_data>.
+      ENDIF.
+
+      DATA(lv_message_mode) = get_message_mode( <s_chs>-request_headers ).
+      DATA(lv_transition_msgs_only) = xsdbool( lv_message_mode = if_sadl_message_options=>co_mode-none ).
+
+      CASE <s_chs>-operation_type.
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-update_entity OR /iwbep/if_mgw_appl_types=>gcs_operation_type-patch_entity.
+          DATA(lv_entity_name) = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity_u( <s_chs>-request_context )->get_entity_set_name( ) ).
+
+          DATA(lt_key_values) = _get_key_values( iv_entity_name = lv_entity_name is_data_in = <s_response_data> ).
+          _create_message_util( )->add_messages_for_entity( EXPORTING io_gw_message_container = <s_chs>-msg_container
+                                                                      it_key_values           = lt_key_values
+                                                                      iv_entity_name          = lv_entity_name
+                                                                      iv_is_single_operation  = lv_is_single_operation
+                                                                      iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc
+                                                                      iv_transition_msgs_only = lv_transition_msgs_only
+                                                            CHANGING  ct_sadl_messages        = lt_sadl_messages ).
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_entity.
+          lv_entity_name = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context )->get_entity_set_name( ) ).
+          lt_key_values = _get_key_values( iv_entity_name = lv_entity_name is_data_in = <s_response_data> ).
+
+          _create_message_util( )->add_messages_for_entity( EXPORTING io_gw_message_container = <s_chs>-msg_container
+                                                                       it_key_values           = lt_key_values
+                                                                      iv_entity_name          = lv_entity_name
+                                                                      iv_is_single_operation  = lv_is_single_operation
+                                                                      iv_transition_msgs_only = lv_transition_msgs_only
+                                                                      iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc
+                                                            CHANGING  ct_sadl_messages        = lt_sadl_messages ).
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-create_deep_entity.
+          lv_entity_name = _get_sadl_name_for_set( CAST /iwbep/if_mgw_req_entity_c( <s_chs>-request_context )->get_entity_set_name( ) ).
+
+          _postprocess_deep_create_msgs( EXPORTING ir_deep_data            = <s_response>-entity_data
+                                                   io_expand               = <s_chs>-expand_node
+                                                   io_msg_container        = <s_chs>-msg_container
+                                                   iv_entity_name          = lv_entity_name
+                                                   iv_transition_msgs_only = lv_transition_msgs_only
+                                                   io_message_target       = NEW cl_sadl_gw_v2_msg_trgt_exp_cs(
+                                                                               io_gw_util = /iwbep/if_mgw_conv_srv_runtime~get_response_util( )
+                                                                               io_entity_set_mapper       = mo_entity_set_type_map
+                                                                               iv_expand_base_entity_name = lv_entity_name )
+                                         CHANGING  ct_sadl_messages        = lt_sadl_messages ).
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-delete_entity.
+          ADD 1 TO lv_delete_index.
+          DATA(ls_delete) = it_delete[ lv_delete_index ].
+          IF lt_sadl_messages IS NOT INITIAL.
+            ASSIGN ls_delete-rs_key_values->* TO FIELD-SYMBOL(<s_deleted_key>).
+            lt_key_values = _get_key_values( iv_entity_name = CONV #( ls_delete-entity_id )
+                                             is_data_in     = <s_deleted_key> ).
+            _create_message_util( )->add_messages_for_entity( EXPORTING io_gw_message_container = <s_chs>-msg_container
+                                                                        it_key_values           = lt_key_values
+                                                                        iv_entity_name          = CONV #( ls_delete-entity_id )
+                                                                        iv_is_single_operation  = lv_is_single_operation
+                                                                        iv_transition_msgs_only = lv_transition_msgs_only
+                                                                        iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc
+                                                              CHANGING  ct_sadl_messages        = lt_sadl_messages ).
+          ENDIF.
+
+        WHEN /iwbep/if_mgw_appl_types=>gcs_operation_type-execute_action.
+          ADD 1 TO lv_function_index.
+          _postprocess_action_messages( EXPORTING is_function             = it_functions[ lv_function_index ]
+                                                  io_message_container    = <s_chs>-msg_container
+                                                  ir_gw_action_ret_data   = <s_response>-entity_data
+                                                  iv_is_single_operation  = lv_is_single_operation
+                                                  iv_transition_msgs_only = lv_transition_msgs_only
+                                        CHANGING  ct_sadl_messages        = lt_sadl_messages ).
+      ENDCASE.
+    ENDLOOP.
+
+    " add remaining transition messages (those with locations which couldn't be assigned to single operations) to first operation
+    IF lt_sadl_messages IS NOT INITIAL AND lines( it_changeset_request ) > 0.
+      DATA(lo_dpc_callback) = NEW lcl_dpc_for_batch( me ).
+      NEW cl_sadl_gw_dpc_messages( lo_dpc_callback )->add_transition_msgs_to_header( io_gw_message_container = it_changeset_request[ 1 ]-msg_container
+                                                                                     it_sadl_messages        = lt_sadl_messages
+                                                                                     iv_all_messages         = ms_runtime_features-show_all_messages_from_dpc ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _postprocess_deep_create_msgs.
+    CHECK lines( ct_sadl_messages ) > 0.
+
+    ASSIGN ir_deep_data->* TO FIELD-SYMBOL(<s_key>).
+    DATA(lt_key_values) = cl_sadl_gw_dpc_helper=>get_key_values( iv_entity_name = iv_entity_name
+                                                                 is_data_in     = <s_key>
+                                                                 io_sadl_api    = mo_sadl_api ).
+    io_message_target->set_expand_key_values( lt_key_values ).
+    _create_message_util( )->add_messages_for_entity( EXPORTING io_gw_message_container       = io_msg_container
+                                                                it_key_values                 = lt_key_values
+                                                                iv_entity_name                = iv_entity_name
+                                                                io_message_target             = io_message_target
+                                                                iv_all_messages               = ms_runtime_features-show_all_messages_from_dpc
+                                                                iv_transition_msgs_only       = iv_transition_msgs_only
+                                                                iv_remove_assigned_state_msgs = abap_true
+                                                      IMPORTING et_removed_state_messages     = DATA(lt_removed_state_msgs)
+                                                      CHANGING  ct_sadl_messages              = ct_sadl_messages ).
+    " map messages of sub-nodes
+    cl_sadl_gw_dpc_deep_create=>prepare_recursion( EXPORTING iv_entity_name = iv_entity_name
+                                                             io_expand      = io_expand
+                                                             ir_data        = ir_deep_data
+                                                             io_sadl_api    = mo_sadl_api
+                                                   IMPORTING et_recursion   = DATA(lt_recursion) ).
+    LOOP AT lt_recursion INTO DATA(ls_recursion) ##INTO_OK.
+      _postprocess_deep_create_msgs( EXPORTING ir_deep_data            = ls_recursion-r_data
+                                               io_expand               = ls_recursion-o_expand
+                                               io_msg_container        = io_msg_container
+                                               iv_entity_name          = ls_recursion-entity_id
+                                               iv_transition_msgs_only = iv_transition_msgs_only
+                                               io_message_target       = io_message_target->get_child( iv_nav_prop      = ls_recursion-nav_prop
+                                                                                                       iv_is_collection = ls_recursion-is_collection )
+                                     CHANGING  ct_sadl_messages        = ct_sadl_messages ).
+    ENDLOOP.
+
+    " state messages matching the current entity should not be additionally raised for sub-entities, but they should be taken into account for sibling
+    " entities and further operations of the same change set.
+    INSERT LINES OF lt_removed_state_msgs INTO TABLE ct_sadl_messages.
+  ENDMETHOD.
+
+
+  METHOD _prepare_create.
+    CLEAR: ev_entity_name, ev_source_entity_name, er_source_key, er_sadl_data, ev_association_name, ev_strict_handling_requested, et_provided_elements.
+
+    ev_entity_name = _get_sadl_name_for_set( io_tech_request_context->get_entity_set_name( ) ).
+
+    et_provided_elements = _get_create_provided_elements( io_tech_request_context = io_tech_request_context
+                                                          iv_entity_name          = ev_entity_name ).
+
+    er_sadl_data = _get_data_line_container( iv_entity_name = ev_entity_name ).
+    ASSIGN er_sadl_data->* TO FIELD-SYMBOL(<s_sadl_data>).
+    read_entry_data( EXPORTING io_data_provider = io_data_provider IMPORTING es_data = <s_sadl_data> ).
+    _get_creation_source_info( EXPORTING io_tech_request_context = io_tech_request_context
+                               IMPORTING ev_source_entity_name   = ev_source_entity_name
+                                         ev_association_name     = ev_association_name
+                                         er_source_key           = er_source_key ).
+
+    ev_strict_handling_requested = io_tech_request_context->is_strict_handling_requested( ).
+  ENDMETHOD.
+
+
+  METHOD _prepare_deep_create.
+    CLEAR: et_create, er_root_key, ev_strict_handling_requested.
+    DATA(lv_set_name) = io_tech_request_context->get_entity_set_name( ).
+    DATA(lv_entity_name) = _get_sadl_name_for_set( lv_set_name ).
+
+    IF ms_runtime_features-provided_properties = abap_true.
+      DATA(lv_crea_val_ctrl_used) = abap_true.
+    ENDIF.
+
+    er_data_container = _get_deep_data_line_container( iv_entity_name                 = lv_entity_name
+                                                       io_expand                      = io_expand
+                                                       iv_with_create_value_ctrl_flds = lv_crea_val_ctrl_used ).
+    ASSIGN er_data_container->* TO FIELD-SYMBOL(<s_deep_data>).
+    read_entry_data( EXPORTING io_data_provider = io_data_provider IMPORTING es_data = <s_deep_data> ).
+
+    _get_creation_source_info( EXPORTING io_tech_request_context = io_tech_request_context
+                               IMPORTING ev_source_entity_name   = DATA(lv_source_entity_name)
+                                         ev_association_name     = DATA(lv_association_name)
+                                         er_source_key           = DATA(lr_source_data_ref) ).
+    DATA(lo_element_provider) = cl_sadl_gw_dpc_crea_elem_prov=>get_instance( io_sadl_api                  = mo_sadl_api
+                                                                             io_mdp                       = mo_mdp
+                                                                             io_tech_request_context      = io_tech_request_context
+                                                                             iv_provided_elements_enabled = ms_runtime_features-provided_properties ).
+    cl_sadl_gw_dpc_deep_create=>prepare_changeset( EXPORTING iv_entity_name        = lv_entity_name
+                                                             iv_source_entity_name = lv_source_entity_name
+                                                             ir_source_key_values  = lr_source_data_ref
+                                                             iv_association        = lv_association_name
+                                                             io_expand             = io_expand
+                                                             is_data               = <s_deep_data>
+                                                             io_sadl_api           = mo_sadl_api
+                                                             io_element_provider   = lo_element_provider
+                                                             iv_content_id         = iv_content_id
+                                                   CHANGING  ct_create             = et_create ).
+    IF et_create IS NOT INITIAL.
+      er_root_key = et_create[ 1 ]-rs_entity_data.
+    ENDIF.
+
+    ev_strict_handling_requested = io_tech_request_context->is_strict_handling_requested( ).
+  ENDMETHOD.
+
+
+  METHOD _prepare_delete.
+    CLEAR ev_strict_handling_requested.
+    DATA(lv_set_name) = io_tech_request_context->get_entity_set_name( ).
+    ev_entity_name = _get_sadl_name_for_set( lv_set_name ).
+    er_sadl_key = _get_data_line_container( iv_entity_name = ev_entity_name ).
+    ASSIGN er_sadl_key->* TO FIELD-SYMBOL(<s_data_in>).
+    cl_sadl_gw_key_converter=>get_conv_key_from_delete_requ( EXPORTING io_request    = io_tech_request_context
+                                                             IMPORTING es_key_values = <s_data_in> ).
+
+    IF is_precond_fallback_required( for_sadl_entity = ev_entity_name ).
+      CLEAR es_precondition. "because GW passes them even in the fallback case and the runtime would reject them
+    ELSE.
+      io_tech_request_context->get_conditional_info( IMPORTING es_conditions = DATA(ls_conditions) ).
+      es_precondition = _get_precondition( iv_sadl_entity_name   = ev_entity_name
+                                           is_gateway_conditions = ls_conditions ).
+    ENDIF.
+
+    ev_strict_handling_requested = io_tech_request_context->is_strict_handling_requested( ).
+  ENDMETHOD.
+
+
+  METHOD _prepare_execute_action.
+    CLEAR: es_function, er_action_param, er_source_es_key_data, er_ret_data, ev_strict_handling_requested.
+    es_function-function_import_name = io_tech_request_context->get_function_import_name( ).
+    es_function-action_name = mo_mdp->odata_v2_get_action_for_fimprt( EXPORTING iv_function_import_name = CONV #( es_function-function_import_name )
+                                                                      IMPORTING ev_entity_name          = es_function-source_entity_name ).
+
+    IF is_precond_fallback_required( for_sadl_entity = es_function-source_entity_name ).
+      CLEAR et_preconditions. "because GW passes them even in the fallback case and the runtime would reject them
+    ELSE.
+      io_tech_request_context->get_conditional_info( IMPORTING es_conditions = DATA(ls_conditions) ).
+      et_preconditions = VALUE #( ( _get_precondition( iv_sadl_entity_name   = es_function-source_entity_name
+                                                       is_gateway_conditions = ls_conditions ) ) ).
+    ENDIF.
+
+    DATA(lo_sadl_entity) = mo_sadl_api->get_entity( es_function-source_entity_name ).
+    DATA(ls_action) = lo_sadl_entity->get_action( es_function-action_name ).
+    DATA(lr_load) = _get_entity_load( iv_entity_name = es_function-source_entity_name ).
+
+    DATA(lv_target_set_name) = CAST /iwbep/if_mgw_req_entityset( io_tech_request_context )->get_entity_set_name( ).
+    DATA(lv_target_et_name)  = CAST /iwbep/if_mgw_req_entityset( io_tech_request_context )->get_entity_type_name( ).
+    es_function-target_entity_name = _get_sadl_name_for_set( lv_target_set_name ).
+    IF lv_target_et_name IS INITIAL. " Real data type and no entity type
+      DATA(lv_ret_type) = io_tech_request_context->get_function_return_type( ).
+      IF mo_model IS BOUND AND lv_ret_type IS NOT INITIAL.
+        DATA(lo_complex_type) = mo_model->get_complex_type( lv_ret_type ).
+        IF lo_complex_type IS BOUND.
+          IF lr_load->is_exposure = abap_true
+*          AND ls_action-return_data_type CP '\BDEF=*ENTITY=*=HIERARCHY*'. "deep parameters need the data type as defined in SADL load
+          AND NOT ls_action-return_data_type IS INITIAL.
+*          AND ls_action-return_table_type IS INITIAL. "JB: exclude BOPF table types will probably do it (tests seem OK)
+            es_function-target_data_type = ls_action-return_data_type.
+          ELSE.
+            es_function-target_data_type = lo_complex_type->get_structure( ). "BOPF return table types, maybe also MDS
+          ENDIF.
+        ENDIF.
+      ELSE. " Unit tests only
+        es_function-target_data_type = lv_ret_type.
+      ENDIF.
+    ENDIF.
+
+
+    ASSERT ls_action-sticky_session_effect = if_sadl_entity=>co_action_sticky_sess_effect-neutral
+           OR NOT mo_mdp->srvc_supports_sticky_session( )
+           OR cx_sadl_unexpected_state=>raise_because( 'ENCOUNTERED STICKY SESSION ACTION IN V2 SERVICE' ).
+    IF ls_action-static = abap_false.
+      er_source_es_key_data = _get_data_line_container( iv_entity_name = es_function-source_entity_name ).
+    ENDIF.
+
+    IF lr_load->is_exposure = abap_true.
+      er_action_param = cl_sadl_gw_dpc_exposr_actions=>map_function_import_parameters( io_sadl_entity                = lo_sadl_entity
+                                                                                       is_action                     = ls_action
+                                                                                       ir_key_container_to_be_filled = er_source_es_key_data
+                                                                                       io_tech_request_context       = io_tech_request_context ).
+    ELSE.
+      cl_sadl_gw_dpc_actions=>map_function_parameters( EXPORTING io_sadl_entity          = lo_sadl_entity
+                                                                 is_action               = ls_action
+                                                                 it_function_params      = io_tech_request_context->get_parameters( )
+                                                                 ir_out_key              = er_source_es_key_data
+                                                                 io_model                = mo_model
+                                                                 iv_function_import_name = es_function-function_import_name
+                                                       IMPORTING er_parameters           = er_action_param ).
+    ENDIF.
+
+    IF CONV char6( ls_action-data_type ) = '\BDEF='.
+      cl_sadl_gw_dpc_util=>set_control_structure_deep( CHANGING c_data = er_action_param->* )."All parameters are mandatory in V2
+    ENDIF.
+
+    er_ret_data = mo_odata_runtime->get_action_return_data_ref( is_action = ls_action
+                                                                io_mdp    = mo_mdp ).
+
+    ev_strict_handling_requested = io_tech_request_context->is_strict_handling_requested( ).
+  ENDMETHOD.
+
+
+  METHOD _prepare_update.
+    CLEAR: et_elements, et_key_values, er_sadl_data, ev_entity_name, ev_strict_handling_requested.
+
+    DATA(lv_set_name) = io_tech_request_context->get_entity_set_name( ).
+    ev_entity_name = _get_sadl_name_for_set( lv_set_name ).
+
+    IF is_precond_fallback_required( for_sadl_entity = ev_entity_name ).
+      CLEAR es_precondition. "because GW passes them even in the fallback case and the runtime would reject them
+    ELSE.
+      io_tech_request_context->get_conditional_info( IMPORTING es_conditions = DATA(ls_conditions) ).
+      es_precondition = _get_precondition( iv_sadl_entity_name   = ev_entity_name
+                                           is_gateway_conditions = ls_conditions ).
+    ENDIF.
+
+    er_sadl_data = _get_data_line_container( iv_entity_name = ev_entity_name ).
+    ASSIGN er_sadl_data->* TO FIELD-SYMBOL(<s_sadl_data>).
+    read_entry_data( EXPORTING io_data_provider = io_data_provider
+                     IMPORTING es_data          = <s_sadl_data> ).
+    cl_sadl_gw_key_converter=>get_key_from_update_request(
+      EXPORTING
+        io_request   = io_tech_request_context
+*       io_sadl_api  = mo_sadl_api
+        is_structure = <s_sadl_data>
+      IMPORTING
+        et_keys      = et_key_values ).
+    cl_sadl_gw_dpc_helper=>add_keys( EXPORTING it_key_values = et_key_values
+                                     CHANGING  cs_data       = <s_sadl_data> ).
+
+    " if we are in PATCH, add updated elements
+    TRY.
+        DATA(lo_tech_req_patch) = CAST /iwbep/if_mgw_req_entity_p( io_tech_request_context ).
+        LOOP AT lo_tech_req_patch->get_components( ) INTO DATA(ls_comp).
+          INSERT CONV #( ls_comp-property ) INTO TABLE et_elements.
+        ENDLOOP.
+      CATCH cx_sy_move_cast_error. " UPDATE case
+        CLEAR et_elements.
+    ENDTRY.
+    DATA(lv_patch) = abap_true.
+    IF et_elements IS INITIAL. " UPDATE case
+      lv_patch = abap_false.
+      _get_non_key_elements( EXPORTING iv_entity_name = ev_entity_name
+                             IMPORTING et_elements    = et_elements ).
+    ENDIF.
+
+    " remove read-only fields and keys
+    IF mo_model IS BOUND.
+      DATA(lt_entity_types) = mo_model->get_entity_types( ).
+      READ TABLE lt_entity_types ASSIGNING FIELD-SYMBOL(<s_entity_type>) WITH KEY name = io_tech_request_context->get_entity_type_name( ).
+      IF sy-subrc = 0.
+        LOOP AT et_elements INTO DATA(lv_element) ##INTO_OK.
+          READ TABLE <s_entity_type>-properties ASSIGNING FIELD-SYMBOL(<s_property>) WITH KEY name = CONV #( lv_element ).
+          IF sy-subrc = 0.
+            IF <s_property>-is_read_only = abap_true OR <s_property>-is_key = abap_true.
+              DELETE et_elements.
+              RAISE EVENT readonly_elem_removed_from_req EXPORTING element_name = lv_element.
+            ENDIF.
+          ELSE.
+            IF lv_patch = abap_true. "explicitly given invalid update element
+              RAISE EXCEPTION TYPE cx_sadl_gw_contract_violation
+                EXPORTING
+                  textid           = cx_sadl_gw_contract_violation=>cx_invalid_name
+                  name             = lv_element
+                  http_status_code = /iwbep/cx_mgw_busi_exception=>gcs_http_status_codes-bad_request.
+            ENDIF.
+            DELETE et_elements.
+          ENDIF.
+        ENDLOOP.
+      ENDIF.
+    ENDIF.
+
+    ev_strict_handling_requested = io_tech_request_context->is_strict_handling_requested( ).
+  ENDMETHOD.
+
+
+  METHOD _raise_business_exception.
+    DATA(lv_http_status_code) = cl_sadl_gw_dpc_util=>get_http_status_for_failure( iv_reason ).
+
+    _create_message_util( )->add_messages_to_exception(  EXPORTING io_message_handler   = io_sadl_message_handler
+                                                                   it_touched_instances = it_touched_instances
+                                                         IMPORTING eo_message_container = DATA(lo_message_container)
+                                                         CHANGING  cv_http_status_code  = lv_http_status_code ).
+    DATA(lx) = NEW /iwbep/cx_mgw_busi_exception( textid            = iv_textid
+                                                 entity_type       = CONV #( iv_entitytype )
+                                                 message_container = lo_message_container
+                                                 http_status_code  = lv_http_status_code ).
+    cl_sadl_gw_dpc_util=>set_exception_category4failure( EXPORTING iv_failure_reason     = iv_reason
+                                                         CHANGING  cv_exception_category = lx->exception_category ).
+    RAISE EXCEPTION lx.
+  ENDMETHOD.
+
+
+  METHOD _read_data_after_deep_create.
+    DATA(lt_key_values) = _get_key_values( iv_entity_name = iv_entity_name
+                                           is_data_in     = cs_data ).
+    CLEAR cs_data.
+    _get_expanded_entity( is_entity_path              = VALUE #( entity_name = iv_entity_name
+                                                                 keys        = lt_key_values )
+                          it_requested_with_mandatory = VALUE #( )
+                          io_expand_node              = io_expand
+                          iv_message_mode             = iv_message_mode
+                          iv_suppress_exceptions      = abap_true
+                          ir_entity                   = REF #( cs_data )
+                          it_explicit_parameters      = VALUE #( )
+                          iv_is_privileged            = iv_is_privileged ).
+  ENDMETHOD.
+
+
+  METHOD _refuse_get_4_param_entity_set.
+    "Note: This is called from _get_data_*_container which is not called in SEGW scenarios
+    "      where /iwbep/if_mgw_appl_srv_runtime~get_entity[set] is skipped and the DPC calls if_sadl_gw_dpc~get_entity[set] directly!
+    DATA(lv_entity_set) = iv_entity_set.
+    IF lv_entity_set IS INITIAL.
+      lv_entity_set = _get_set_for_sadl_name( iv_entity_name ).
+    ENDIF.
+    DATA(lv_real_entity_name) = mo_mdp->odata_v2_get_entity_for_parset( CONV #( lv_entity_set ) ).
+    IF lv_real_entity_name IS NOT INITIAL.
+      RAISE EXCEPTION cx_sadl_gw_parameter_entity=>cannot_be_used_to_read_from( iv_entity_id           = CONV #( lv_real_entity_name )
+                                                                                iv_parameter_entity_id = CONV #( iv_entity_name ) ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _register_action_result4reread.
+    IF is_function-target_entity_name IS NOT INITIAL.
+      ASSIGN ir_return_data->* TO FIELD-SYMBOL(<s_return_data>).
+      DATA(lt_key_values) = _get_key_values( iv_entity_name = is_function-target_entity_name
+                                             is_data_in     = <s_return_data> ).
+
+      io_dpc_batch->register_entity_for_read( iv_entity_set   = is_function-target_entity_name
+                                              ir_data_line    = ir_return_data
+                                              it_key_names    = lt_key_values
+                                              iv_is_structure = abap_true
+                                              ir_return_data  = ir_return_data
+                                              iv_message_mode = iv_message_mode ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _set_supported_features.
+    TRY.
+        ms_runtime_features = CAST /iwbep/if_mgw_req_common( io_feature_provider )->get_supported_runtime_features( ).
+      CATCH cx_sy_dyn_call_illegal_method ##NO_HANDLER.
+    ENDTRY.
+    " Trace:
+    RAISE EVENT on_set_supported_features EXPORTING is_out_runtime_features = ms_runtime_features.
+  ENDMETHOD.
+ENDCLASS.

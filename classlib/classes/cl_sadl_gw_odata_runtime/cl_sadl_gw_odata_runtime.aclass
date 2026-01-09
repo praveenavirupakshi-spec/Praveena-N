@@ -1,0 +1,776 @@
+CLASS cl_sadl_gw_odata_runtime DEFINITION
+  PUBLIC
+  CREATE PUBLIC
+  GLOBAL FRIENDS cl_sadl_aunit_friend.
+
+  PUBLIC SECTION.
+    INTERFACES if_sadl_gw_odata_runtime .
+
+  PRIVATE SECTION.
+    CONSTANTS:
+      co_abap_names        LIKE if_sadl_special_struct_names=>co_internal_names VALUE if_sadl_special_struct_names=>co_internal_names,
+      co_field_ctrl_field  LIKE co_abap_names-field_control-complex_sub_property_pattern VALUE co_abap_names-field_control-complex_sub_property_pattern,
+      co_entity_ctrl_field LIKE co_abap_names-entity_control-complex_sub_property_pattern VALUE co_abap_names-entity_control-complex_sub_property_pattern,
+      co_action_ctrl_field LIKE co_abap_names-operation_control-complex_sub_property_pattern VALUE co_abap_names-operation_control-complex_sub_property_pattern,
+      co_cba_ctrl_field    LIKE co_abap_names-create_by_association_control-complex_sub_property_pattern VALUE co_abap_names-create_by_association_control-complex_sub_property_pattern.
+
+    CLASS-DATA gv_suppress_cc_eset_via_read TYPE abap_bool VALUE abap_false.
+
+    METHODS _register_condition_providers IMPORTING io_query_options TYPE REF TO cl_sadl_gw_query_options
+                                                    io_sadl_rt       TYPE REF TO if_sadl_entity_runtime
+                                          RAISING   cx_sadl_contract_violation.
+
+
+    METHODS _get_fetch_parameters IMPORTING io_query_options            TYPE REF TO cl_sadl_gw_query_options
+                                  EXPORTING es_text_search              TYPE if_sadl_query_engine_types=>ty_text_search
+                                            ev_disable_locale           TYPE abap_bool
+                                            et_entity_parameters        TYPE if_sadl_query_engine_types=>tt_entity_parameters
+                                            es_requested                TYPE if_sadl_query_engine_types=>ty_requested
+                                            et_sort_elements            TYPE if_sadl_query_engine_types=>tt_sort_elements
+                                            es_aggregation              TYPE if_sadl_query_engine_types=>ty_aggregation
+                                            eo_transformation_sequence  TYPE REF TO if_sadl_qry_trafo_sequence
+                                            ev_hdb_hints                TYPE if_sadl_dbi=>ty_hints
+                                            es_paging                   TYPE if_sadl_query_engine_types=>ty_paging
+                                            es_temporal_context         TYPE if_sadl_query_engine_types=>ty_temporal_context
+                                            ev_privileged               TYPE abap_bool
+                                            ev_ignore_filter_derivation TYPE abap_bool
+                                            ev_is_sticky_session_active TYPE abap_bool
+                                            es_message_options          TYPE if_sadl_message_options=>ty_read_options.
+
+    METHODS _get_entityset_via_read  IMPORTING io_sadl_rt       TYPE REF TO if_sadl_entity_runtime
+                                               io_mdp           TYPE REF TO if_sadl_metadata_provider
+                                               io_query_options TYPE REF TO cl_sadl_gw_query_options
+                                               it_key_map       TYPE if_sadl_types=>tt_src_and_trg_element_pairs OPTIONAL
+                                     EXPORTING et_data          TYPE STANDARD TABLE
+                                               ev_count         TYPE i
+                                     RAISING   cx_sadl_static cx_sadl_contract_violation.
+    CLASS-METHODS _fill_key_values IMPORTING it_key_values TYPE /iwbep/t_mgw_tech_pairs
+                                   EXPORTING es_key_values TYPE data.
+
+    METHODS _register_navigation_cond_prov IMPORTING is_entity_path                TYPE if_sadl_gw_types_int=>ts_entity_path
+                                                     io_mdp                        TYPE REF TO if_sadl_metadata_provider
+                                                     io_sadl_fetch                 TYPE REF TO if_sadl_query_fetch
+                                                     io_temporal_perspective       TYPE REF TO if_sadl_temporal_perspective
+                                                     iv_is_sticky_session_active   TYPE abap_bool
+                                                     it_entity_parameters          TYPE if_sadl_public_types=>tt_entity_parameters
+                                                     iv_result_is_collection       TYPE abap_bool
+                                           EXPORTING ev_navigation_result_is_empty TYPE abap_bool
+                                           RAISING   cx_sadl_contract_violation cx_sadl_static.
+
+    METHODS _fill_parameter_key_fields IMPORTING it_entity_parameters TYPE if_sadl_query_engine_types=>tt_entity_parameters
+                                                 io_mdp               TYPE REF TO if_sadl_metadata_provider
+                                                 iv_entity_set        TYPE string
+                                       CHANGING  ct_data              TYPE STANDARD TABLE
+                                       RAISING   cx_sadl_static.
+    METHODS _query_options_exist IMPORTING io_query_options              TYPE REF TO cl_sadl_gw_query_options
+                                 RETURNING VALUE(rv_query_options_exist) TYPE abap_bool.
+    METHODS _read_by_assoc_for_expand IMPORTING io_mdp                    TYPE REF TO if_sadl_metadata_provider
+                                                it_requested_elements     TYPE if_sadl_public_types=>tt_requested_elements
+                                                io_expand_cond_prov       TYPE REF TO if_sadl_gw_cond_prov_expand
+                                                it_key_map                TYPE if_sadl_types=>tt_src_and_trg_element_pairs OPTIONAL
+                                                iv_message_mode           TYPE if_sadl_message_options=>ty_mode
+                                                iv_message_read_access_id TYPE if_sadl_message_options=>ty_read_access_id
+                                      EXPORTING et_data                   TYPE STANDARD TABLE
+                                      RAISING   cx_sadl_contract_violation cx_sadl_static .
+    METHODS _read_for_valueset IMPORTING io_mdp                    TYPE REF TO if_sadl_metadata_provider
+                                         it_requested_elements     TYPE if_sadl_public_types=>tt_requested_elements
+                                         io_valueset_cond_prov     TYPE REF TO if_sadl_cond_provider_valueset
+                                         iv_entity_set             TYPE string
+                                         iv_message_mode           TYPE if_sadl_message_options=>ty_mode
+                                         iv_message_read_access_id TYPE if_sadl_message_options=>ty_read_access_id
+                               EXPORTING et_data                   TYPE STANDARD TABLE
+                               RAISING   cx_sadl_contract_violation cx_sadl_static.
+    METHODS _get_entityset_via_fetch IMPORTING io_query_options        TYPE REF TO cl_sadl_gw_query_options
+                                               io_sadl_rt              TYPE REF TO if_sadl_entity_runtime
+                                               io_mdp                  TYPE REF TO if_sadl_metadata_provider
+                                               io_dbi                  TYPE REF TO if_sadl_dbi OPTIONAL
+                                               iv_result_is_collection TYPE abap_bool
+                                     EXPORTING et_data                 TYPE data
+                                               ev_count                TYPE i
+                                     RAISING   cx_sadl_contract_violation cx_sadl_static .
+
+    METHODS _register_dbi
+      IMPORTING
+        io_sadl_rt   TYPE REF TO if_sadl_entity_runtime
+        io_dbi       TYPE REF TO if_sadl_dbi
+        iv_hdb_hints TYPE if_sadl_dbi=>ty_hints.
+
+    METHODS _check_for_privileged_only IMPORTING io_mdp           TYPE REF TO if_sadl_metadata_provider
+                                                 io_query_options TYPE REF TO cl_sadl_gw_query_options
+                                       RAISING   cx_sadl_privilege_violation.
+
+    CLASS-METHODS _compare_target_key IMPORTING it_key_values TYPE /iwbep/t_mgw_tech_pairs
+                                      CHANGING  ct_data       TYPE INDEX TABLE.
+
+    METHODS _fill_recommendations IMPORTING iv_entity_name TYPE string
+                                  CHANGING  ct_data        TYPE INDEX TABLE.
+
+ENDCLASS.
+
+
+
+CLASS CL_SADL_GW_ODATA_RUNTIME IMPLEMENTATION.
+
+
+  METHOD if_sadl_gw_odata_runtime~get_action_return_data_ref.
+    IF is_action-return_entity_type = cl_sadl_entity_factory=>co_type-sadl.
+      DATA(lv_return_sadl_entity) = substring_after( val = is_action-return_entity_id sub = '~' ).
+      IF is_action-return_cardinality = if_sadl_entity=>co_action_return_cardinality-one.
+        rr_ret_data = io_mdp->create_data_line_container( lv_return_sadl_entity ).
+      ELSE.
+        rr_ret_data = io_mdp->create_data_table_container( lv_return_sadl_entity ).
+      ENDIF.
+    ELSEIF is_action-return_entity_type IS NOT INITIAL.
+      DATA(lo_provider) = cl_sadl_entity_trans_factory=>get_transactional_provider( is_action-return_entity_type ).
+      DATA(lo_runtime) = lo_provider->get_transactional_runtime( iv_id = CONV #( is_action-return_entity_id ) iv_type = is_action-return_entity_type ).
+      IF is_action-return_cardinality = if_sadl_entity=>co_action_return_cardinality-one.
+        rr_ret_data = lo_runtime->if_sadl_entity_container_fctry~create_entity_structure_ref( ).
+      ELSE.
+        rr_ret_data = lo_runtime->if_sadl_entity_container_fctry~create_entity_table_ref( ).
+      ENDIF.
+    ELSEIF is_action-return_table_type IS NOT INITIAL. "BOPF defines own table types for card <> 1
+      "GO: The (standard) table type may be special, e.g. specify explicit key field(s), so it should be used directly.
+      "However, a sorted or hashed table is still not supported, e.g. a hashed table is not permitted by /bobf/if_frw_action~execute.
+      CREATE DATA rr_ret_data TYPE (is_action-return_table_type).
+      IF is_action-return_cardinality = if_sadl_entity=>co_action_return_cardinality-one.
+        RETURN.
+      ENDIF.
+    ELSEIF is_action-return_data_type IS NOT INITIAL.
+      IF is_action-return_cardinality = if_sadl_entity=>co_action_return_cardinality-one.
+        CREATE DATA rr_ret_data TYPE (is_action-return_data_type).
+      ELSE.
+        CREATE DATA rr_ret_data TYPE STANDARD TABLE OF (is_action-return_data_type).
+      ENDIF.
+    ENDIF.
+    IF rr_ret_data IS BOUND.
+      ASSIGN rr_ret_data->* TO FIELD-SYMBOL(<ret_data>).
+      CREATE DATA rr_ret_data LIKE STANDARD TABLE OF <ret_data>.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_odata_runtime~get_entity.
+    DATA lr_data TYPE REF TO data.
+    FIELD-SYMBOLS <t_data> TYPE STANDARD TABLE.
+
+    CLEAR: es_data, ev_count.
+
+    _check_for_privileged_only( io_mdp = io_mdp io_query_options = io_query_options ).
+
+    io_query_options->set_paging( iv_top = -1 iv_skip = 0 ). " request all
+    io_query_options->set_ignore_filter_derivation( abap_true ).
+    io_query_options->if_sadl_gw_query_options~get_requested_elements( IMPORTING et_elements = DATA(lt_elements) ).
+    io_query_options->set_requested( VALUE #( fill_number_all_hits = abap_true
+                                              fill_data            = abap_true
+                                              elements             = lt_elements ) ).
+    CREATE DATA lr_data LIKE STANDARD TABLE OF es_data.
+    ASSIGN lr_data->* TO <t_data>.
+
+    DATA(lv_entity_name) = io_query_options->get_entity_name( ).
+    DATA(lr_entity_load) = io_mdp->get_entity_load( lv_entity_name ).
+    TRY.
+        IF cl_sadl_entity_util=>is_fetch_supported( lr_entity_load ) .
+          _get_entityset_via_fetch( EXPORTING io_query_options        = io_query_options
+                                              io_sadl_rt              = io_sadl_rt
+                                              io_mdp                  = io_mdp
+                                              io_dbi                  = VALUE #( ) "io_dbi
+                                              iv_result_is_collection = abap_false
+                                    IMPORTING et_data                 = <t_data>
+                                              ev_count                = ev_count ).
+        ELSE.
+          IF _query_options_exist( io_query_options = io_query_options ).
+            RAISE EXCEPTION TYPE cx_sadl_gw_contract_violation " query options not supported
+              EXPORTING
+                textid           = cx_sadl_contract_violation=>fetch_not_supported
+                name             = lv_entity_name
+                http_status_code = '400'.
+          ENDIF.
+          _get_entityset_via_read( EXPORTING io_sadl_rt       = io_sadl_rt
+                                             io_mdp           = io_mdp
+                                             io_query_options = io_query_options
+                                   IMPORTING et_data          = <t_data>
+                                             ev_count         = ev_count ).
+        ENDIF.
+        READ TABLE <t_data> INDEX 1 INTO es_data.
+      CATCH cx_sadl_view_element_undefined INTO DATA(lx).
+        RAISE EXCEPTION TYPE cx_sadl_gw_property_not_mapped EXPORTING name = lx->name.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_odata_runtime~get_entity_set.
+    CLEAR: et_data, ev_count.
+
+    _check_for_privileged_only( io_mdp = io_mdp io_query_options = io_query_options ).
+
+    DATA(lv_entity_name) = io_query_options->get_entity_name( ).
+    DATA(lr_entity_load) = io_mdp->get_entity_load( lv_entity_name ).
+    IF cl_sadl_entity_util=>is_fetch_supported( lr_entity_load ).
+      _get_entityset_via_fetch( EXPORTING io_query_options        = io_query_options
+                                          io_sadl_rt              = io_sadl_rt
+                                          io_mdp                  = io_mdp
+                                          io_dbi                  = io_dbi
+                                          iv_result_is_collection = abap_true
+                                IMPORTING et_data                 = et_data
+                                          ev_count                = ev_count ).
+    ELSEIF NOT _query_options_exist( io_query_options = io_query_options ).
+      _get_entityset_via_read( EXPORTING io_sadl_rt       = io_sadl_rt
+                                         io_mdp           = io_mdp
+                                         io_query_options = io_query_options
+                                         it_key_map       = it_key_map
+                               IMPORTING et_data          = et_data
+                                         ev_count         = ev_count ).
+
+    ELSE.
+      RAISE EXCEPTION TYPE cx_sadl_gw_contract_violation
+        EXPORTING
+          textid           = cx_sadl_contract_violation=>fetch_not_supported
+          name             = lv_entity_name
+          http_status_code = /iwbep/cx_mgw_busi_exception=>gcs_http_status_codes-bad_request.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_gw_odata_runtime~get_operation_requested_elems.
+    IF is_operation-res_is_selective = abap_true.
+      IF is_operation-return_entity_type = cl_sadl_entity_factory=>co_type-sadl
+      AND NOT is_operation-return_entity_id IS INITIAL.
+        " returned entities are re-read after operation execution (mainly in order to fill de-normalized fields). Therefore we only request key fields from the operation itself
+        io_sadl_api->get_entity( is_operation-return_entity_id )->get_primary_key_elements( IMPORTING et_primary_key_elements = DATA(lt_key) ).
+        INSERT LINES OF lt_key INTO TABLE rt_req_elems_from_provider.
+      ELSE.
+        " even for complex return types, RAP supports requested elements. test: tc_sadl_v4_crude_rap_bhv->ltc_function
+        rt_req_elems_from_provider = it_elems_req_by_consumer.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _check_for_privileged_only.
+    CHECK NOT io_query_options->get_suppress_privil_only_check( ).
+    io_query_options->get_entity_path( IMPORTING es_entity_path = DATA(ls_entity_path) ).
+    DATA(lv_source_entity_name) = COND #( WHEN ls_entity_path-navigation_steps IS INITIAL THEN io_query_options->get_entity_name( ) ELSE ls_entity_path-navigation_steps[ 1 ]-entity_name ).
+    TRY.
+        DATA(lr_entity_load) = io_mdp->get_entity_load( lv_source_entity_name ).
+      CATCH cx_sadl_contract_violation.
+        RETURN.
+    ENDTRY.
+    IF lr_entity_load->privileged_access_only = abap_true.
+      RAISE EXCEPTION cx_sadl_privilege_violation=>for_entity( lv_source_entity_name )."HTTP Status Code to be set by exception converter class
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _compare_target_key.
+    DATA lt_mapping_tab TYPE cl_abap_corresponding=>mapping_table.
+    DATA lr_key_struc TYPE REF TO data.
+    DATA lr_data_struc TYPE REF TO data.
+
+    CREATE DATA lr_key_struc LIKE LINE OF ct_data.
+    ASSIGN lr_key_struc->* TO FIELD-SYMBOL(<s_target_key>).
+    CREATE DATA lr_data_struc LIKE LINE OF ct_data.
+    ASSIGN lr_data_struc->* TO FIELD-SYMBOL(<s_data_key>).
+    _fill_key_values( EXPORTING it_key_values = it_key_values
+                      IMPORTING es_key_values = <s_target_key> ).
+
+    LOOP AT it_key_values INTO DATA(ls_key_value) ##INTO_OK.
+      INSERT VALUE #( kind = cl_abap_corresponding=>mapping_component  srcname = ls_key_value-name  dstname = ls_key_value-name ) INTO TABLE lt_mapping_tab.
+    ENDLOOP.
+    INSERT VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) INTO TABLE lt_mapping_tab.
+
+    LOOP AT ct_data ASSIGNING FIELD-SYMBOL(<s_data_line>).
+      IF sy-tabix = 1.
+        DATA(lo_mover) = cl_abap_corresponding=>create( source      = <s_data_line>
+                                                        destination = <s_data_key>
+                                                        mapping     = lt_mapping_tab ).
+      ENDIF.
+      lo_mover->execute( EXPORTING source      = <s_data_line>
+                         CHANGING  destination = <s_data_key> ).
+      IF <s_data_key> <> <s_target_key>.
+        DELETE ct_data.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _fill_key_values.
+    LOOP AT it_key_values ASSIGNING FIELD-SYMBOL(<s_key_value>).
+      ASSIGN COMPONENT <s_key_value>-name OF STRUCTURE es_key_values TO FIELD-SYMBOL(<v_key>).
+      IF <v_key> IS ASSIGNED.
+        <v_key> = <s_key_value>-value.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _fill_parameter_key_fields.
+    READ TABLE it_entity_parameters ASSIGNING FIELD-SYMBOL(<s_params_for_entity>) WITH KEY entity_alias = iv_entity_set.
+    IF sy-subrc = 0.
+      DATA(lo_sadl_api) = cl_sadl_entity_int_api_factory=>create( io_mdp ).
+      DATA(lo_entity) = lo_sadl_api->get_entity( iv_entity_set ).
+      cl_sadl_entity_util=>get_explicit_parameters( EXPORTING io_entity              = lo_entity
+                                                    IMPORTING et_explicit_parameters = DATA(lt_explicit_parameters) ).
+      IF lt_explicit_parameters IS NOT INITIAL.
+        LOOP AT ct_data ASSIGNING FIELD-SYMBOL(<s_data>).
+          LOOP AT lt_explicit_parameters ASSIGNING FIELD-SYMBOL(<s_explicit_parameter>).
+            ASSIGN COMPONENT <s_explicit_parameter>-name OF STRUCTURE <s_data> TO FIELD-SYMBOL(<key_value>).
+            IF sy-subrc = 0.
+              READ TABLE <s_params_for_entity>-parameters ASSIGNING FIELD-SYMBOL(<parameter>) WITH KEY name = <s_explicit_parameter>-name.
+              IF sy-subrc = 0.
+                <key_value> = <parameter>-value.
+              ENDIF.
+            ENDIF.
+          ENDLOOP.
+        ENDLOOP.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _fill_recommendations.
+    DATA(lt_recommendations) = cl_rap_recommendations_handler=>get_instance( )->get_reader( )->read( iv_entity_name = EXACT #( iv_entity_name ) ir_instances = REF #( ct_data ) ).
+    LOOP AT lt_recommendations ASSIGNING FIELD-SYMBOL(<s_recommendation>).
+      CHECK <s_recommendation>-result IS BOUND.
+      ASSIGN ct_data[ <s_recommendation>-index ] TO FIELD-SYMBOL(<s_data>).
+      ASSIGN COMPONENT if_sadl_special_struct_names=>co_internal_names-recommendations-complex_property_name
+      OF STRUCTURE <s_data> TO FIELD-SYMBOL(<s_recommendation_values>).
+      <s_recommendation_values> = <s_recommendation>-result->*.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _get_entityset_via_fetch.
+    CLEAR: et_data, ev_count.
+    io_query_options->get_entity_path( IMPORTING es_entity_path = DATA(ls_entity_path) ).
+    _get_fetch_parameters( EXPORTING io_query_options            = io_query_options
+                           IMPORTING es_text_search              = DATA(ls_text_search)
+                                     et_entity_parameters        = DATA(lt_entity_parameters)
+                                     et_sort_elements            = DATA(lt_sort_elements)
+                                     es_aggregation              = DATA(ls_aggregation)
+                                     eo_transformation_sequence  = DATA(lo_transformation_sequence)
+                                     es_requested                = DATA(ls_requested)
+                                     es_paging                   = DATA(ls_paging)
+                                     ev_hdb_hints                = DATA(lv_hdb_hints)
+                                     ev_disable_locale           = DATA(lv_disable_locale)
+                                     es_temporal_context         = DATA(ls_temporal_context)
+                                     ev_privileged               = DATA(lv_privileged)
+                                     ev_ignore_filter_derivation = DATA(lv_ignore_filter_derivation)
+                                     ev_is_sticky_session_active = DATA(lv_is_sticky_session_active)
+                                     es_message_options          = DATA(ls_message_options) ).
+
+    " these are the V2 filters (get_filter_complete). In V4 the filters stored in the condition providers.
+    " But CL_SADL_GW_V4_DPC_ADAPT_FILTER->get_filter_condition_provider already raises cx_sadl_gw_v4_not_implemented.
+    io_query_options->get_filter_complete( IMPORTING et_filter           = DATA(lt_filter)
+                                                     et_filter_condition = DATA(lt_filter_condition) ).
+    DATA(lv_count_field_name) = io_query_options->get_count_field_name( ).
+    DATA(lo_elements_checker) = NEW cl_sadl_gw_odata_rt_chk_helper( iv_entity_name = io_query_options->get_entity_name( )  io_mdp = io_mdp ).
+    lo_elements_checker->check_unknown_elems( it_filter           = lt_filter
+                                              it_filter_condition = lt_filter_condition
+                                              it_sort_elements    = lt_sort_elements
+                                              iv_count_field_name = lv_count_field_name
+                                              is_text_search      = ls_text_search
+                                              is_aggregation      = ls_aggregation ).
+
+
+    _register_navigation_cond_prov( EXPORTING is_entity_path                = ls_entity_path
+                                              io_mdp                        = io_mdp
+                                              io_sadl_fetch                 = io_sadl_rt
+                                              io_temporal_perspective       = ls_temporal_context-perspective
+                                              iv_is_sticky_session_active   = lv_is_sticky_session_active
+                                              it_entity_parameters          = lt_entity_parameters
+                                              iv_result_is_collection       = iv_result_is_collection
+                                    IMPORTING ev_navigation_result_is_empty = DATA(lv_navigation_result_is_empty) ).
+    IF lv_navigation_result_is_empty = abap_true.
+      RETURN.
+    ENDIF.
+
+    _register_condition_providers( io_query_options = io_query_options
+                                   io_sadl_rt       = io_sadl_rt ).
+
+    _register_dbi( io_sadl_rt   = io_sadl_rt
+                   io_dbi       = io_dbi
+                   iv_hdb_hints = lv_hdb_hints ).
+
+    TRY.
+        io_sadl_rt->fetch( EXPORTING is_requested                = ls_requested
+                                     is_paging                   = ls_paging
+                                     it_sort_elements            = lt_sort_elements
+                                     is_text_search              = ls_text_search
+                                     is_parameters               = VALUE #( entity = lt_entity_parameters )
+                                     is_aggregation              = ls_aggregation
+                                     io_transformation_sequence  = lo_transformation_sequence
+                                     iv_disable_locale           = lv_disable_locale
+                                     is_temporal_context         = ls_temporal_context
+                                     iv_privileged               = lv_privileged
+                                     iv_ignore_filter_derivation = lv_ignore_filter_derivation
+                                     iv_is_sticky_session_active = lv_is_sticky_session_active
+                                     is_message_options          = ls_message_options
+                           IMPORTING et_data_rows                = et_data
+                                     ev_number_all_hits          = ev_count ).
+      CATCH BEFORE UNWIND cx_sadl_view_element_undefined INTO DATA(lx).
+        RAISE EXCEPTION TYPE cx_sadl_gw_property_not_mapped EXPORTING name = lx->name previous = lx.
+      CATCH BEFORE UNWIND cx_sadl_sql_paging_invalid INTO DATA(lx_paging).
+        RAISE EXCEPTION cx_sadl_gw_bad_paging_qry_optn=>not_within_supported_range( see_root_cause = lx_paging ).
+    ENDTRY.
+    IF et_data IS NOT INITIAL.
+      IF io_query_options->is_analytical_type( ).
+        cl_sadl_gw_helper_analytics=>fill_analytical_ids( EXPORTING io_query_options = io_query_options
+                                                                    io_mdp           = io_mdp
+                                                          CHANGING  ct_data          = et_data ).
+      ELSEIF line_exists( lt_entity_parameters[ entity_alias = ls_entity_path-entity_name ] ).
+        _fill_parameter_key_fields( EXPORTING it_entity_parameters = lt_entity_parameters
+                                              io_mdp               = io_mdp
+                                              iv_entity_set        = ls_entity_path-entity_name
+                                    CHANGING  ct_data              = et_data ).
+      ENDIF.
+      IF io_query_options->get_recommendations_requested( ).
+        _fill_recommendations( EXPORTING iv_entity_name = ls_entity_path-entity_name
+                               CHANGING ct_data         = et_data ).
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_entityset_via_read.
+*    DATA xdata     TYPE xstring.
+*    DATA hmac      TYPE hash512_base_64.
+    DATA lt_callstack TYPE abap_callstack.
+
+
+    CLEAR: et_data, ev_count.
+
+    IF gv_suppress_cc_eset_via_read = abap_false.
+      CALL FUNCTION 'SYSTEM_CALLSTACK'
+        IMPORTING
+          callstack = lt_callstack.
+    ENDIF.
+
+*    EXPORT callstack = lt_callstack TO DATA BUFFER xdata.
+*
+*    CALL FUNCTION 'CALCULATE_HMAC_FOR_RAW'
+*      EXPORTING
+*        data       = xdata
+*      IMPORTING
+*        hmacbase64 = hmac
+*      EXCEPTIONS
+*        OTHERS     = 0.
+
+    io_query_options->get_requested( IMPORTING es_requested = DATA(ls_requested) ).
+    io_query_options->get_entity_path( IMPORTING es_entity_path = DATA(ls_entity_path) ).
+*    DATA(lo_epp) = cl_epp_global_factory=>get_section( ).
+*    DATA(ls_epp) = VALUE cl_abap_behv_ctrl=>t_epp( rootcontextuuid = lo_epp->get_root_context_id_as_xuuid( )
+*                                                   connectionuuid  = lo_epp->get_connection_id_as_xuuid( )
+*                                                   transactionid   = lo_epp->get_transaction_id( )
+*                                                   componentid     = lo_epp->get_component_id( ) ).
+    IF ls_entity_path-navigation_steps IS NOT INITIAL.
+      IF lines( ls_entity_path-navigation_steps ) <> 1.
+        RAISE EXCEPTION cx_sadl_gw_too_many_nav_steps=>only_one_nav_step_supported( ).
+      ENDIF.
+      IF gv_suppress_cc_eset_via_read = abap_false.
+        TRY.
+            DATA(lv_bdef) = cl_abap_behvdescr=>get_root( EXACT #( ls_entity_path-navigation_steps[ 1 ]-entity_name ) ).
+          CATCH cx_abap_behvdescr.
+            lv_bdef = '???'.
+        ENDTRY.
+        cl_sadl_contract_check=>assert_provider_check( check       = EXACT #( cl_sadl_feature_toggle=>cs_log_point-read_by_association )
+                                                       attribute   = io_query_options->get_entity_name( )
+                                                       object_name = lv_bdef
+                                                       object_type = 'BDEF'
+                                                       association = ls_entity_path-navigation_steps[ 1 ]-association ).
+*        IF ls_epp-connectionuuid IS NOT INITIAL.
+*          ASSERT ID cc_rap_contract SUBKEY `CC/P:` && cl_sadl_feature_toggle=>cs_log_point-read_by_association && `:` && io_query_options->get_entity_name( )
+*                                    FIELDS ls_entity_path-navigation_steps[ 1 ]-association lv_bdef lt_callstack ls_epp
+*                                    CONDITION 1 = 0.
+*        ELSE.
+*          ASSERT ID cc_rap_contract SUBKEY `CC/P:` && cl_sadl_feature_toggle=>cs_log_point-read_by_association && `:` && io_query_options->get_entity_name( )
+*                                    FIELDS ls_entity_path-navigation_steps[ 1 ]-association lv_bdef lt_callstack
+*                                    CONDITION 1 = 0.
+*        ENDIF.
+      ENDIF.
+      ASSIGN ls_entity_path-navigation_steps[ 1 ] TO FIELD-SYMBOL(<s_step>).
+
+      DATA(lo_sadl_rt) = cl_sadl_entity_int_api_factory=>create( CAST #( io_mdp ) )->get_runtime( <s_step>-entity_name ).
+
+      DATA(lr_data) = lo_sadl_rt->if_sadl_entity_transactional~create_entity_structure_ref( ).
+      ASSIGN lr_data->* TO FIELD-SYMBOL(<s_key_values>).
+      _fill_key_values( EXPORTING it_key_values = <s_step>-keys
+                        IMPORTING es_key_values = <s_key_values> ).
+      lo_sadl_rt->if_sadl_entity_transactional~read_by_association_single( EXPORTING iv_association_name   = CONV #( <s_step>-association )
+                                                                                     is_source_key_values  = <s_key_values>
+                                                                                     it_requested_elements = CONV #( ls_requested-elements )
+                                                                           IMPORTING et_target_entity_data = et_data ).
+      IF ls_entity_path-keys IS NOT INITIAL.
+        _compare_target_key( EXPORTING it_key_values = ls_entity_path-keys
+                             CHANGING  ct_data       = et_data ).
+      ENDIF.
+
+    ELSE.
+      IF gv_suppress_cc_eset_via_read = abap_false.
+        TRY.
+            lv_bdef = cl_abap_behvdescr=>get_root( EXACT #( io_query_options->get_entity_name( ) ) ).
+          CATCH cx_abap_behvdescr.
+            lv_bdef = '???'.
+        ENDTRY.
+        cl_sadl_contract_check=>assert_provider_check( check       = EXACT #( cl_sadl_feature_toggle=>cs_log_point-read_by_association )
+                                                       attribute   = io_query_options->get_entity_name( )
+                                                       object_name = lv_bdef
+                                                       object_type = 'BDEF' ).
+*        IF ls_epp-connectionuuid IS NOT INITIAL.
+*          ASSERT ID cc_rap_contract SUBKEY `CC/P:` && cl_sadl_feature_toggle=>cs_log_point-read_by_association && `:` && io_query_options->get_entity_name( )
+*                                    FIELDS lv_bdef lt_callstack ls_epp
+*                                    CONDITION 1 = 0.
+*        ELSE.
+*          ASSERT ID cc_rap_contract SUBKEY `CC/P:` && cl_sadl_feature_toggle=>cs_log_point-read_by_association && `:` && io_query_options->get_entity_name( )
+*                                    FIELDS lv_bdef lt_callstack
+*                                    CONDITION 1 = 0.
+*        ENDIF.
+      ENDIF.
+      IF ls_entity_path-keys IS NOT INITIAL.
+        lr_data = io_sadl_rt->if_sadl_entity_transactional~create_entity_structure_ref( ).
+        ASSIGN lr_data->* TO <s_key_values>.
+        _fill_key_values( EXPORTING it_key_values = ls_entity_path-keys
+                          IMPORTING es_key_values = <s_key_values> ).
+        INSERT INITIAL LINE INTO TABLE et_data ASSIGNING FIELD-SYMBOL(<s_data>).
+        io_sadl_rt->if_sadl_entity_transactional~read_single( EXPORTING is_key_values         = <s_key_values>
+                                                                        it_requested_elements = CONV #( ls_requested-elements )
+                                                              IMPORTING es_entity_data        = <s_data> ).
+        IF <s_data> IS INITIAL.
+          CLEAR et_data.
+        ENDIF.
+
+      ELSE.
+        io_query_options->get_condition_providers( IMPORTING et_condition_provider = DATA(lt_condition_providers) ).
+        IF lines( lt_condition_providers ) <> 1
+        OR lt_condition_providers[ 1 ] IS NOT INSTANCE OF if_sadl_gw_cond_prov_expand
+           AND lt_condition_providers[ 1 ] IS NOT INSTANCE OF if_sadl_cond_provider_valueset.
+          RAISE EXCEPTION TYPE cx_sadl_gw_contract_violation
+            EXPORTING
+              textid           = cx_sadl_contract_violation=>fetch_not_supported
+              name             = io_query_options->get_entity_name( )
+              http_status_code = '400'.
+        ENDIF.
+        IF lt_condition_providers[ 1 ] IS INSTANCE OF if_sadl_gw_cond_prov_expand.
+          _read_by_assoc_for_expand( EXPORTING io_mdp                    = io_mdp
+                                               it_requested_elements     = ls_requested-elements
+                                               io_expand_cond_prov       = CAST #( lt_condition_providers[ 1 ] )
+                                               it_key_map                = it_key_map
+                                               iv_message_mode           = io_query_options->get_message_mode( )
+                                               iv_message_read_access_id = io_query_options->get_message_read_access_id( )
+                                     IMPORTING et_data                   = et_data ).
+        ELSEIF lt_condition_providers[ 1 ] IS INSTANCE OF if_sadl_cond_provider_valueset.
+          _read_for_valueset( EXPORTING io_mdp                    = io_mdp
+                                        it_requested_elements     = ls_requested-elements
+                                        io_valueset_cond_prov     = CAST #( lt_condition_providers[ 1 ] )
+                                        iv_entity_set             = io_query_options->get_entity_name( )
+                                        iv_message_mode           = io_query_options->get_message_mode( )
+                                        iv_message_read_access_id = io_query_options->get_message_read_access_id( )
+                              IMPORTING et_data                   = et_data ).
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    ev_count = lines( et_data ).
+
+    " paging
+    io_query_options->get_paging( IMPORTING ev_skip = DATA(lv_skip) ev_top = DATA(lv_top) ).
+    IF lv_top = 0 OR ls_requested-fill_data <> abap_true.
+      CLEAR et_data.
+    ELSE.
+      IF lv_skip > 0.
+        DELETE et_data TO lv_skip.
+      ENDIF.
+      IF lv_top > 0.
+        DELETE et_data FROM lv_top + 1.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _get_fetch_parameters.
+    CLEAR: es_text_search, ev_disable_locale, et_entity_parameters,
+           es_requested, et_sort_elements, es_aggregation, es_paging,
+           eo_transformation_sequence,
+           ev_hdb_hints, es_message_options.
+
+    io_query_options->get_requested( IMPORTING es_requested = es_requested ).
+    io_query_options->get_sort_elements( IMPORTING et_sort_elements = et_sort_elements ).
+    io_query_options->get_aggregation_options( IMPORTING es_aggregation = es_aggregation ).
+    eo_transformation_sequence = io_query_options->get_query_trafo_sequence( ).
+    io_query_options->get_entity_parameters( IMPORTING et_parameters = et_entity_parameters ).
+    io_query_options->get_text_search_parameters( IMPORTING ev_similarity           = es_text_search-similarity
+                                                            et_search_scope         = es_text_search-search_scope
+                                                            et_search_scope_details = es_text_search-search_scope_details
+                                                            ev_search_ranked        = es_text_search-ranked
+                                                            ev_score_alias          = es_text_search-score_alias ).
+    ev_disable_locale = io_query_options->is_locale_disabled( ).
+    es_text_search-search_term = io_query_options->get_text_search_term( ).
+    ev_hdb_hints = io_query_options->get_cds_db_hints( ).
+
+    io_query_options->get_paging( IMPORTING ev_skip = DATA(lv_skip)
+                                            ev_top  = DATA(lv_top) ).
+    TRY.
+        es_paging-start_row = lv_skip + 1.
+      CATCH cx_sy_arithmetic_overflow INTO DATA(lx_overflow).
+        RAISE EXCEPTION cx_sadl_gw_bad_paging_qry_optn=>not_within_supported_range( see_root_cause = lx_overflow ).
+    ENDTRY.
+    es_paging-maximum_rows = lv_top.
+    IF es_paging-maximum_rows = 0.
+      CLEAR es_requested-fill_data.   " no data
+    ENDIF.
+
+    es_temporal_context = VALUE #( perspective = io_query_options->get_temporal_perspective( ) ).
+    ev_privileged = io_query_options->get_privileged( ).
+    ev_ignore_filter_derivation = io_query_options->get_ignore_filter_derivation( ).
+    ev_is_sticky_session_active = io_query_options->is_sticky_session_active( ).
+
+    es_message_options = VALUE if_sadl_message_options=>ty_read_options(
+        mode     = io_query_options->get_message_mode( )
+        access_id = io_query_options->get_message_read_access_id( ) ).
+  ENDMETHOD.
+
+
+  METHOD _query_options_exist.
+    " check if there are any query options which would not be reflected via READ
+
+    io_query_options->get_sort_elements( IMPORTING et_sort_elements = DATA(lt_sort_elements) ).
+    io_query_options->get_filter_complete( IMPORTING et_filter = DATA(lt_filter) et_filter_condition = DATA(lt_filter_condition) ).
+    io_query_options->get_aggregation_options( IMPORTING es_aggregation = DATA(ls_aggregation) ).
+    io_query_options->get_condition_providers( IMPORTING et_condition_provider = DATA(lt_condition_providers) ).
+
+    IF lt_sort_elements IS NOT INITIAL
+        OR lt_filter IS NOT INITIAL
+        OR lt_filter_condition IS NOT INITIAL
+        OR ls_aggregation IS NOT INITIAL
+        OR io_query_options->get_text_search_term( ) IS NOT INITIAL
+        OR io_query_options->get_authority_provider( ) IS NOT INITIAL.
+      rv_query_options_exist  = abap_true.
+
+    ELSEIF lt_condition_providers IS NOT INITIAL.
+      rv_query_options_exist = boolc( lines( lt_condition_providers ) > 1
+                                      OR lt_condition_providers[ 1 ] IS NOT INSTANCE OF if_sadl_gw_cond_prov_expand
+                                         AND lt_condition_providers[ 1 ] IS NOT INSTANCE OF if_sadl_cond_provider_valueset ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _read_by_assoc_for_expand.
+    FIELD-SYMBOLS <t_source_keys> TYPE INDEX TABLE.
+    DATA lo_sadl_rt TYPE REF TO if_sadl_entity_transactional.
+
+    io_expand_cond_prov->get_valueset_condition( IMPORTING es_condition = DATA(ls_condition) ).
+    io_expand_cond_prov->get_navigation_information( IMPORTING ev_association_name   = DATA(lv_association_name)
+                                                               ev_source_entity_name = DATA(lv_source_entity_name) ).
+    ASSIGN ls_condition-values->* TO <t_source_keys>.
+    lo_sadl_rt = cl_sadl_entity_int_api_factory=>create( CAST #( io_mdp ) )->get_runtime( lv_source_entity_name ).
+    lo_sadl_rt->read_by_association( EXPORTING iv_association_name   = lv_association_name
+                                               it_source_key_values  = <t_source_keys>
+                                               it_requested_elements = CONV #( it_requested_elements )
+                                     IMPORTING et_target_entity_data = et_data
+                                               et_links              = DATA(lt_links) ).
+    IF et_data IS NOT INITIAL.  " fill navigation src keys for $expand merge
+      DATA(lt_move) = VALUE cl_abap_corresponding=>mapping_table( ( kind = cl_abap_corresponding=>mapping_except_all ) ).
+      LOOP AT it_key_map INTO DATA(ls_map) ##INTO_OK.
+        APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                        srcname = ls_map-source_element
+                        dstname = ls_map-target_element ) TO lt_move.
+      ENDLOOP.
+      DATA(lo_move) = cl_abap_corresponding=>create( source      = <t_source_keys>[ 1 ]
+                                                     destination = et_data[ 1 ]
+                                                     mapping     = lt_move ).
+      LOOP AT lt_links INTO DATA(ls_link).
+        lo_move->execute( EXPORTING source      = <t_source_keys>[ ls_link-source ]
+                          CHANGING  destination = et_data[ ls_link-target ] ).
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _read_for_valueset.
+    FIELD-SYMBOLS <t_keys> TYPE INDEX TABLE.
+    DATA lo_sadl_rt TYPE REF TO if_sadl_entity_transactional.
+
+    io_valueset_cond_prov->get_valueset_condition( IMPORTING es_condition = DATA(ls_condition) ).
+    ASSIGN ls_condition-values->* TO <t_keys>.
+    lo_sadl_rt = cl_sadl_entity_int_api_factory=>create( CAST #( io_mdp ) )->get_runtime( iv_entity_set ).
+    lo_sadl_rt->read( EXPORTING it_requested_elements = CONV #( it_requested_elements )
+                                it_key_values         = <t_keys>
+                      IMPORTING "et_failed             = " can't map to get_entityset. Error handling: CL_SADL_GW_DPC_BATCH->_TRACE_INVALID_INSTANCE
+                                et_entity_data        = et_data ).
+  ENDMETHOD.
+
+
+  METHOD _register_condition_providers.
+    DATA(lo_auth_prov) = io_query_options->get_authority_provider( ).
+    IF lo_auth_prov IS NOT INITIAL.
+      " for security reasons register authorization condition independently, others are accumulated and added in one go
+      io_sadl_rt->if_sadl_query_fetch~register_condition_provider( lo_auth_prov ).
+    ENDIF.
+
+    io_query_options->get_condition_providers( IMPORTING et_condition_provider = DATA(lt_condition_providers) ).
+
+    DATA(lo_filter_cond_prov) = cl_sadl_gw_dpc_helper=>get_cond_provider_for_filter( io_query_options ).
+    IF lo_filter_cond_prov IS BOUND.
+      APPEND lo_filter_cond_prov TO lt_condition_providers.
+    ENDIF.
+
+    LOOP AT lt_condition_providers INTO DATA(lo_condition_provider) ##INTO_OK.
+      io_sadl_rt->if_sadl_query_fetch~register_condition_provider( lo_condition_provider ).
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD _register_dbi.
+    IF io_dbi IS BOUND.
+      DATA(lo_dbi) = io_dbi.
+    ELSEIF iv_hdb_hints IS NOT INITIAL.
+      lo_dbi = NEW cl_sadl_dbi( ).
+    ELSE.
+      RETURN.
+    ENDIF.
+    IF iv_hdb_hints IS NOT INITIAL.
+      lo_dbi->add_db_hint( iv_hdb_hints ).
+    ENDIF.
+    IF io_sadl_rt IS INSTANCE OF if_sadl_dbi_registry.
+      CAST if_sadl_dbi_registry( io_sadl_rt )->register( lo_dbi ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD _register_navigation_cond_prov.
+    CLEAR: ev_navigation_result_is_empty.
+
+    " Create and register navigation provider, which is itself an operation provider too.
+    " A 'navigation' condition provider is created also for GET-ENTITY (by key) without navigation steps.
+    " If GET-ENTITY operation is used but no navigation provider is created because there is
+    "     neither navigation nor any key specified in the path (which means it is a request for grand total),
+    "     register an operation provider to transport this information as context for unmanaged query implementation.
+    " Do _not_ register operation provider for GET-ENTITY-SET, because another operation provider may be registered (e.g. for expand).
+
+    DATA(lo_navigation_helper) = NEW cl_sadl_navigation_helper(
+      is_path                     = CORRESPONDING #( DEEP is_entity_path )
+      io_source_mdp               = io_mdp
+      io_temporal_perspective     = io_temporal_perspective
+      it_entity_parameters        = it_entity_parameters
+      iv_is_sticky_session_active = iv_is_sticky_session_active
+      iv_result_is_collection     = iv_result_is_collection ).
+
+    lo_navigation_helper->create_navigation_cond_prov(
+      IMPORTING
+        ev_navigation_result_is_empty = ev_navigation_result_is_empty
+        eo_navigation_cond_prov       = DATA(lo_navigation_cond_prov) ).
+    IF lo_navigation_cond_prov IS BOUND.
+      io_sadl_fetch->register_condition_provider( lo_navigation_cond_prov ).
+
+    ELSEIF iv_result_is_collection <> abap_true. " single instance request without navigation and key (which means request for grand total)
+      " Create operation provider to transport result cardinality: SINGLE
+      DATA(lo_operation_prov) = NEW cl_sadl_cond_provider_table( ).
+      CAST if_sadl_operation_prov_init( lo_operation_prov )->init_operation_provider(
+              iv_operation                = if_sadl_operation_provider=>query
+              it_keys                     = VALUE #( )
+              iv_source_entity            = ''
+              it_source_keys              = VALUE #( )
+              iv_association              = ''
+              iv_query_result_cardinality = if_sadl_operation_provider=>query_result_cardinality-single ).
+      io_sadl_fetch->register_condition_provider( lo_operation_prov ).
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.

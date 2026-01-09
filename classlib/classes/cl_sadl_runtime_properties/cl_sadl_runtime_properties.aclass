@@ -1,0 +1,710 @@
+CLASS cl_sadl_runtime_properties DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PUBLIC .
+
+  PUBLIC SECTION.
+    CONSTANTS: BEGIN OF co_element_control_value,
+                 hidden    TYPE i VALUE 0,
+                 read_only TYPE i VALUE 1,
+                 optional  TYPE i VALUE 3,
+                 mandatory TYPE i VALUE 7,
+               END OF co_element_control_value.
+    CONSTANTS co_abap_names LIKE if_sadl_special_struct_names=>co_internal_names VALUE if_sadl_special_struct_names=>co_internal_names.
+
+    CLASS-METHODS read_and_map_properties IMPORTING io_props                   TYPE REF TO if_sadl_entity_transact_props
+                                                    it_keys                    TYPE INDEX TABLE
+                                                    iv_fill_entity_properties  TYPE abap_bool OPTIONAL
+                                                    it_req_elems               TYPE if_sadl_entity_transactional=>tt_element_names OPTIONAL
+                                                    it_req_actions             TYPE string_sorted_table OPTIONAL
+                                                    it_req_associations        TYPE string_sorted_table OPTIONAL
+                                                    it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                    iv_fill_substructures      TYPE abap_bool
+                                                    it_element_control         TYPE if_sadl_entity=>tt_element_control
+                                          CHANGING  ct_data                    TYPE INDEX TABLE
+                                          RAISING   cx_sadl_contract_violation.
+
+    CLASS-METHODS extract_feature_control IMPORTING it_dynamic_feature_controls    TYPE if_sadl_load=>tt_dynamic_controls
+                                                     iv_entity_external_name        TYPE string
+                                                     it_primary_key_elements        TYPE stringtab
+                                                     is_requested                   TYPE if_sadl_query_engine_types=>ty_requested OPTIONAL
+                                                     is_text_search                 TYPE if_sadl_query_engine_types=>ty_text_search OPTIONAL
+                                                     it_sort_elements               TYPE if_sadl_query_engine_types=>tt_sort_elements OPTIONAL
+                                                     is_aggregation                 TYPE if_sadl_query_engine_types=>ty_aggregation OPTIONAL
+                                           EXPORTING es_requested_without_ctrl_elem TYPE if_sadl_query_engine_types=>ty_requested
+                                                     et_field_ctrl_requested        TYPE if_sadl_entity_transactional=>tt_element_names
+                                                     ev_entity_ctrl_requested             TYPE abap_bool
+                                                     et_action_ctrl_requested       TYPE string_sorted_table
+                                                     et_assoc_ctrl_requested        TYPE string_sorted_table
+                                                     ev_fill_substructures          TYPE abap_bool.
+
+  PRIVATE SECTION.
+    CLASS-METHODS map_entity_properties IMPORTING it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                  it_entity_props            TYPE if_sadl_entity_transact_props=>tt_properties_entity_by_tabix
+                                                  is_default_entity_props    TYPE if_sadl_entity_transact_props=>ty_properties_entity
+                                        CHANGING  ct_data                    TYPE INDEX TABLE.
+    CLASS-METHODS map_entity_props_substruc IMPORTING it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                      it_entity_props            TYPE if_sadl_entity_transact_props=>tt_properties_entity_by_tabix
+                                                      is_default_entity_props    TYPE if_sadl_entity_transact_props=>ty_properties_entity
+                                            CHANGING  ct_data                    TYPE INDEX TABLE.
+    CLASS-METHODS map_element_control_value IMPORTING iv_control_element_name TYPE sadl_entity_element
+                                                      is_dynamic_props        TYPE if_sadl_entity_transact_props=>ty_properties_element
+                                                      is_element_control      TYPE if_sadl_entity=>ty_elem_control
+                                            CHANGING  cs_data                 TYPE data.
+    CLASS-METHODS map_action_control_value IMPORTING is_action_prop             TYPE if_sadl_entity_transact_props=>ty_properties_action
+                                                     it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                     iv_action                  TYPE string
+                                           CHANGING  cs_data                    TYPE data.
+    CLASS-METHODS map_association_control_value IMPORTING is_association_prop        TYPE if_sadl_entity_transact_props=>ty_properties_association
+                                                          it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                          iv_association             TYPE string
+                                                CHANGING  cs_data                    TYPE data.
+
+    CLASS-METHODS build_substruct_mappings_elem IMPORTING it_req_elems               TYPE if_sadl_entity_transactional=>tt_element_names
+                                                          it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                          it_source_elements         TYPE INDEX TABLE
+                                                          it_target_elements         TYPE INDEX TABLE
+                                                EXPORTING eo_mover_sub_elem          TYPE REF TO cl_abap_corresponding.
+
+    CLASS-METHODS build_substruct_mappings_actio IMPORTING it_req_actions             TYPE string_sorted_table OPTIONAL
+                                                           it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                           it_source_elements         TYPE INDEX TABLE
+                                                           it_target_elements         TYPE INDEX TABLE
+                                                 EXPORTING eo_mover_sub_action        TYPE REF TO cl_abap_corresponding.
+
+    CLASS-METHODS build_substruct_mappings_assoc IMPORTING it_req_associations        TYPE string_sorted_table OPTIONAL
+                                                           it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                           it_source_elements         TYPE INDEX TABLE
+                                                           it_target_elements         TYPE INDEX TABLE
+                                                 EXPORTING eo_mover_sub_assoc         TYPE REF TO cl_abap_corresponding.
+
+    CLASS-METHODS build_line_with_default_props IMPORTING it_default_association_props TYPE if_sadl_entity_transact_props=>tt_properties_by_association
+                                                          it_default_action_props      TYPE if_sadl_entity_transact_props=>tt_properties_by_action
+                                                          it_default_elem_props        TYPE if_sadl_entity_transact_props=>tt_properties_elements_by_name
+                                                          it_req_elems                 TYPE if_sadl_entity_transactional=>tt_element_names
+                                                          it_req_actions               TYPE string_sorted_table
+                                                          it_req_associations          TYPE string_sorted_table
+                                                          it_feature_control_mapping   TYPE if_sadl_load=>tt_dynamic_controls
+                                                          it_element_control           TYPE if_sadl_entity=>tt_element_control
+                                                CHANGING  ct_default_control_elements  TYPE data.
+
+    CLASS-METHODS add_dynamic_props_to_table IMPORTING it_association_props       TYPE if_sadl_entity_transact_props=>tt_props_associations_by_tabix
+                                                       it_action_props            TYPE if_sadl_entity_transact_props=>tt_properties_actions_by_tabix
+                                                       it_elem_props              TYPE if_sadl_entity_transact_props=>tt_props_elements_by_tabix
+                                                       it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                       it_element_control         TYPE if_sadl_entity=>tt_element_control
+                                             CHANGING  ct_control_elements        TYPE INDEX TABLE.
+
+    CLASS-METHODS fill_control_substructures IMPORTING it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                                       it_req_associations        TYPE string_sorted_table
+                                                       it_req_actions             TYPE string_sorted_table
+                                                       it_req_elems               TYPE if_sadl_entity_transactional=>tt_element_names
+                                             CHANGING  ct_data                    TYPE INDEX TABLE
+                                                       ct_control_elements        TYPE INDEX TABLE.
+
+    CLASS-METHODS fill_control_fields IMPORTING it_req_elems               TYPE if_sadl_entity_transactional=>tt_element_names
+                                                it_req_actions             TYPE string_sorted_table
+                                                it_req_associations        TYPE string_sorted_table
+                                                it_feature_control_mapping TYPE if_sadl_load=>tt_dynamic_controls
+                                      CHANGING  ct_data                    TYPE INDEX TABLE
+                                                ct_control_elements        TYPE INDEX TABLE.
+
+ENDCLASS.
+
+
+
+CLASS CL_SADL_RUNTIME_PROPERTIES IMPLEMENTATION.
+
+
+  METHOD add_dynamic_props_to_table.
+
+    LOOP AT it_elem_props INTO DATA(ls_elem_prop).
+      READ TABLE ct_control_elements INDEX ls_elem_prop-tabix ASSIGNING FIELD-SYMBOL(<s_data>).
+      ASSERT sy-subrc = 0.
+      LOOP AT it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_core_name WHERE dynamic_control_type         = if_sadl_load=>co_dynamic_control_type-element
+                                                                                                           AND controlled_subject_core_name = ls_elem_prop-element_name.
+        DATA(ls_element_control) = VALUE #( it_element_control[ element = <s_mapping>-controlled_subject_sadl_name ] OPTIONAL ).
+        map_element_control_value( EXPORTING iv_control_element_name = <s_mapping>-odata_v2_property_abap_name
+                                             is_dynamic_props        = ls_elem_prop-properties
+                                             is_element_control      = ls_element_control-control
+                                   CHANGING  cs_data                 = <s_data> ).
+      ENDLOOP.
+    ENDLOOP.
+
+    LOOP AT it_action_props INTO DATA(ls_action_prop).
+      READ TABLE ct_control_elements INDEX ls_action_prop-tabix ASSIGNING <s_data>.
+      ASSERT sy-subrc = 0.
+      map_action_control_value( EXPORTING it_feature_control_mapping = it_feature_control_mapping
+                                          is_action_prop             = ls_action_prop-properties
+                                          iv_action                  = ls_action_prop-action
+                                CHANGING  cs_data                    = <s_data> ).
+    ENDLOOP.
+
+    LOOP AT it_association_props INTO DATA(ls_association_prop).
+      READ TABLE ct_control_elements INDEX ls_association_prop-tabix ASSIGNING <s_data>.
+      ASSERT sy-subrc = 0.
+      map_association_control_value( EXPORTING it_feature_control_mapping = it_feature_control_mapping
+                                               is_association_prop        = ls_association_prop-properties
+                                               iv_association             = ls_association_prop-association
+                                     CHANGING  cs_data                    = <s_data> ).
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD build_line_with_default_props.
+    LOOP AT it_req_elems INTO DATA(lv_elem) ##INTO_OK.
+      LOOP AT it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-element
+                                                                                                         AND   controlled_subject_core_name = lv_elem.
+        READ TABLE it_default_elem_props WITH TABLE KEY element_name = <s_mapping>-controlled_subject_core_name INTO DATA(ls_elem_props).
+        IF sy-subrc = 0.
+          DATA(ls_element_control) = VALUE #( it_element_control[ element = <s_mapping>-controlled_subject_sadl_name ] OPTIONAL ).
+          map_element_control_value( EXPORTING iv_control_element_name = <s_mapping>-odata_v2_property_abap_name
+                                               is_dynamic_props        = ls_elem_props-properties
+                                               is_element_control      = ls_element_control-control
+                                     CHANGING  cs_data                 = ct_default_control_elements ).
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+
+    LOOP AT it_req_actions INTO DATA(lv_action) ##INTO_OK.
+      READ TABLE it_default_action_props WITH TABLE KEY action = lv_action INTO DATA(ls_default_action_prop).
+      IF sy-subrc = 0.
+        map_action_control_value( EXPORTING is_action_prop           = ls_default_action_prop-properties
+                                            it_feature_control_mapping = it_feature_control_mapping
+                                            iv_action                = lv_action
+                                  CHANGING  cs_data                  = ct_default_control_elements ).
+      ENDIF.
+    ENDLOOP.
+
+    LOOP AT it_req_associations INTO DATA(lv_association) ##INTO_OK.
+      READ TABLE it_default_association_props WITH TABLE KEY association = lv_association INTO DATA(ls_default_association_prop).
+      IF sy-subrc = 0.
+        map_association_control_value( EXPORTING is_association_prop        = ls_default_association_prop-properties
+                                                 it_feature_control_mapping = it_feature_control_mapping
+                                                 iv_association             = lv_association
+                                       CHANGING  cs_data                    = ct_default_control_elements ).
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD build_substruct_mappings_actio.
+*    DATA ls_mapping TYPE if_sadl_load=>ty_field_control_mapping.
+    DATA lt_mapping_sub_action TYPE cl_abap_corresponding=>mapping_table.
+
+    READ TABLE it_source_elements INDEX 1 ASSIGNING FIELD-SYMBOL(<s_source_elements>). " default controls
+    READ TABLE it_target_elements INDEX 1 ASSIGNING FIELD-SYMBOL(<s_target_elements>). " actual data
+
+    ASSIGN COMPONENT co_abap_names-operation_control-complex_property_name OF STRUCTURE <s_target_elements> TO FIELD-SYMBOL(<s_target_substr_ac>).
+    ASSERT sy-subrc = 0.
+    LOOP AT it_req_actions INTO DATA(lv_req_action) ##INTO_OK.
+      LOOP AT it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-action
+                                                                                                         AND   controlled_subject_core_name = lv_req_action.
+        APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                        srcname = <s_mapping>-odata_v2_property_abap_name
+                        dstname = <s_mapping>-controlled_subject_core_name ) TO lt_mapping_sub_action.
+      ENDLOOP.
+    ENDLOOP.
+    APPEND VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) TO lt_mapping_sub_action.
+    eo_mover_sub_action = cl_abap_corresponding=>create( source      = <s_source_elements>
+                                                     destination = <s_target_substr_ac>
+                                                     mapping     = lt_mapping_sub_action ).
+  ENDMETHOD.
+
+
+  METHOD build_substruct_mappings_assoc.
+*    DATA ls_mapping TYPE if_sadl_load=>ty_field_control_mapping.
+    DATA lt_mapping_sub_assoc TYPE cl_abap_corresponding=>mapping_table.
+
+    READ TABLE it_source_elements INDEX 1 ASSIGNING FIELD-SYMBOL(<s_source_elements>). " default controls
+    READ TABLE it_target_elements INDEX 1 ASSIGNING FIELD-SYMBOL(<s_target_elements>). " actual data
+
+    ASSIGN COMPONENT co_abap_names-create_by_association_control-complex_property_name
+    OF STRUCTURE <s_target_elements> TO FIELD-SYMBOL(<s_target_substr_oc>).
+    ASSERT sy-subrc = 0.
+    LOOP AT it_req_associations INTO DATA(lv_req_association).
+      LOOP AT it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-create_by_association
+                                                                                                         AND   controlled_subject_core_name = lv_req_association.
+        APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                        srcname = <s_mapping>-odata_v2_property_abap_name
+                        dstname = <s_mapping>-controlled_subject_core_name ) TO lt_mapping_sub_assoc.
+      ENDLOOP.
+    ENDLOOP.
+    APPEND VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) TO lt_mapping_sub_assoc.
+    eo_mover_sub_assoc = cl_abap_corresponding=>create( source      = <s_source_elements>
+                                                     destination = <s_target_substr_oc>
+                                                     mapping     = lt_mapping_sub_assoc ).
+  ENDMETHOD.
+
+
+  METHOD build_substruct_mappings_elem.
+    DATA lt_mapping_sub_elem TYPE cl_abap_corresponding=>mapping_table.
+
+    READ TABLE it_source_elements INDEX 1 ASSIGNING FIELD-SYMBOL(<s_source_elements>). " default controls
+    READ TABLE it_target_elements INDEX 1 ASSIGNING FIELD-SYMBOL(<s_target_elements>). " actual data
+
+    ASSIGN COMPONENT co_abap_names-field_control-complex_property_name OF STRUCTURE <s_target_elements> TO FIELD-SYMBOL(<s_target_substr_fc>).
+    cl_sadl_assert=>sy_subrc( 0 ).
+    LOOP AT it_req_elems INTO DATA(lv_req_elem) .
+      LOOP AT it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-element
+                                                                                                         AND   controlled_subject_core_name = lv_req_elem.
+        APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                        srcname = <s_mapping>-odata_v2_property_abap_name
+                        dstname = <s_mapping>-controlled_subject_sadl_name ) TO lt_mapping_sub_elem.
+      ENDLOOP.
+    ENDLOOP.
+    APPEND VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) TO lt_mapping_sub_elem.
+    eo_mover_sub_elem = cl_abap_corresponding=>create( source      = <s_source_elements>
+                                                       destination = <s_target_substr_fc>
+                                                       mapping     = lt_mapping_sub_elem ).
+  ENDMETHOD.
+
+
+  METHOD extract_feature_control.
+    CLEAR: et_field_ctrl_requested, ev_entity_ctrl_requested, et_action_ctrl_requested, es_requested_without_ctrl_elem, ev_fill_substructures, et_assoc_ctrl_requested.
+
+    CONSTANTS co_dynamic_control_type LIKE if_sadl_load=>co_dynamic_control_type VALUE if_sadl_load=>co_dynamic_control_type.
+
+    LOOP AT it_dynamic_feature_controls TRANSPORTING NO FIELDS WHERE dynamic_control_type = co_dynamic_control_type-action
+                                                                  OR dynamic_control_type = co_dynamic_control_type-create_by_association
+                                                                  OR dynamic_control_type = co_dynamic_control_type-delete_entity
+                                                                  OR dynamic_control_type = co_dynamic_control_type-update_entity
+                                                                  OR dynamic_control_type = co_dynamic_control_type-element.
+      EXIT.
+    ENDLOOP.
+
+    IF sy-subrc <> 0.
+      es_requested_without_ctrl_elem = is_requested.
+    ELSE.
+      es_requested_without_ctrl_elem-fill_data = is_requested-fill_data.
+      es_requested_without_ctrl_elem-fill_number_all_hits = is_requested-fill_number_all_hits.
+
+      es_requested_without_ctrl_elem-elements = is_requested-elements.
+
+      DATA(lv_field_ctrl_field)  = co_abap_names-field_control-complex_property_name                 && '-*'.
+      DATA(lv_entity_ctrl_field) = co_abap_names-entity_control-complex_property_name                && '-*'.
+      DATA(lv_action_ctrl_field) = co_abap_names-operation_control-complex_property_name             && '-*'.
+      DATA(lv_cba_ctrl_field)    = co_abap_names-create_by_association_control-complex_property_name && '-*'.
+
+      LOOP AT es_requested_without_ctrl_elem-elements INTO DATA(lv_requested)
+                                                      WHERE table_line = co_abap_names-field_control-complex_property_name                 OR table_line CP lv_field_ctrl_field
+                                                      OR    table_line = co_abap_names-entity_control-complex_property_name                OR table_line CP lv_entity_ctrl_field
+                                                      OR    table_line = co_abap_names-operation_control-complex_property_name             OR table_line CP lv_action_ctrl_field
+                                                      OR    table_line = co_abap_names-create_by_association_control-complex_property_name OR table_line CP lv_cba_ctrl_field ##INTO_OK.
+
+        DELETE es_requested_without_ctrl_elem-elements INDEX sy-tabix.
+        ev_fill_substructures = abap_true.
+
+        " field control
+        IF lv_requested = co_abap_names-field_control-complex_property_name. " whole field control substructure requested
+          LOOP AT it_dynamic_feature_controls ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_sadl_name WHERE dynamic_control_type = co_dynamic_control_type-element.
+            INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_field_ctrl_requested.
+          ENDLOOP.
+        ELSEIF lv_requested CP lv_field_ctrl_field.
+          DATA(lv_substruc_field) = substring_after( val = lv_requested  sub = '-' ).
+          READ TABLE it_dynamic_feature_controls WITH KEY subject_sadl_name COMPONENTS dynamic_control_type = co_dynamic_control_type-element
+                                                                                controlled_subject_sadl_name         = lv_substruc_field
+                                                     ASSIGNING <s_mapping>. "#EC CI_SORTSEQ
+          cl_sadl_assert=>sy_subrc( 0 ). " non-existing $select properties are already rejected by GW
+          INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_field_ctrl_requested.
+          " entity control
+        ELSEIF lv_requested = co_abap_names-entity_control-complex_property_name OR lv_requested CP lv_entity_ctrl_field.
+          ev_entity_ctrl_requested = abap_true.
+          " action control
+        ELSEIF lv_requested = co_abap_names-operation_control-complex_property_name.
+          LOOP AT it_dynamic_feature_controls ASSIGNING <s_mapping> USING KEY subject_core_name WHERE dynamic_control_type = co_dynamic_control_type-action.
+            INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_action_ctrl_requested.
+          ENDLOOP.
+        ELSEIF lv_requested CP lv_action_ctrl_field.
+          DATA(lv_action) = substring_after( val = lv_requested  sub = '-' ).
+          LOOP AT it_dynamic_feature_controls ASSIGNING <s_mapping> USING KEY subject_core_name WHERE dynamic_control_type    = co_dynamic_control_type-action
+                                                                                                AND controlled_subject_core_name = lv_action.
+            INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_action_ctrl_requested.
+          ENDLOOP.
+          " association control for create by association
+        ELSEIF lv_requested = co_abap_names-create_by_association_control-complex_property_name.
+          LOOP AT it_dynamic_feature_controls ASSIGNING <s_mapping> USING KEY subject_core_name WHERE dynamic_control_type = co_dynamic_control_type-create_by_association.
+            INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_assoc_ctrl_requested.
+          ENDLOOP.
+        ELSEIF lv_requested CP lv_cba_ctrl_field.
+          DATA(lv_association) = substring_after( val = lv_requested  sub = '-' ).
+          LOOP AT it_dynamic_feature_controls ASSIGNING <s_mapping>  USING KEY subject_core_name WHERE dynamic_control_type    = co_dynamic_control_type-create_by_association
+                                                                                                AND controlled_subject_core_name = lv_association.
+            INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_assoc_ctrl_requested.
+          ENDLOOP.
+        ENDIF.
+
+      ENDLOOP.
+
+      LOOP AT es_requested_without_ctrl_elem-elements INTO lv_requested ##INTO_OK.
+        DATA(lv_tabix) = sy-tabix.
+        READ TABLE it_dynamic_feature_controls WITH TABLE KEY odata_v2_property_abap_name = lv_requested
+                                                          ASSIGNING <s_mapping>.
+        IF sy-subrc = 0.
+          ASSERT ev_fill_substructures = abap_false. " either request prefixed elements or sub-structure elements, but not both
+          DELETE es_requested_without_ctrl_elem-elements INDEX lv_tabix.
+          CASE <s_mapping>-dynamic_control_type.
+            WHEN co_dynamic_control_type-update_entity
+              OR co_dynamic_control_type-delete_entity.
+              ev_entity_ctrl_requested = abap_true.
+            WHEN co_dynamic_control_type-element.
+              INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_field_ctrl_requested.
+            WHEN co_dynamic_control_type-action.
+              INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_action_ctrl_requested.
+            WHEN co_dynamic_control_type-create_by_association.
+              INSERT <s_mapping>-controlled_subject_core_name INTO TABLE et_assoc_ctrl_requested.
+          ENDCASE.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+
+    IF is_aggregation IS NOT INITIAL. "do not add key if grouping should be done, no dynamic properties can be filled
+      CLEAR: et_field_ctrl_requested, ev_entity_ctrl_requested, et_action_ctrl_requested.
+    ELSEIF et_field_ctrl_requested IS NOT INITIAL OR ev_entity_ctrl_requested IS NOT INITIAL
+    OR et_action_ctrl_requested IS NOT INITIAL OR et_assoc_ctrl_requested IS NOT INITIAL.
+      " entity key is needed to get FC properties from instance
+      LOOP AT it_primary_key_elements ASSIGNING FIELD-SYMBOL(<v_primary_key_element>).
+        IF NOT line_exists( es_requested_without_ctrl_elem-elements[ table_line = <v_primary_key_element> ] ).
+          APPEND <v_primary_key_element> TO es_requested_without_ctrl_elem-elements.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD fill_control_fields.
+
+    DATA lt_mapping_tab TYPE cl_abap_corresponding=>mapping_table.
+
+    LOOP AT ct_control_elements ASSIGNING FIELD-SYMBOL(<s_control_elements>).
+      DATA(lv_tabix) = sy-tabix.
+      READ TABLE ct_data INDEX lv_tabix ASSIGNING FIELD-SYMBOL(<s_data>).
+      ASSERT sy-subrc = 0.
+      IF lv_tabix = 1.
+        LOOP AT it_req_elems INTO DATA(lv_req_elem).
+          LOOP AT it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-element
+                                                                                                             AND   controlled_subject_core_name = lv_req_elem.
+            APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                            srcname = <s_mapping>-odata_v2_property_abap_name
+                            dstname = <s_mapping>-odata_v2_property_abap_name ) TO lt_mapping_tab.
+          ENDLOOP.
+        ENDLOOP.
+        LOOP AT it_req_actions INTO DATA(lv_req_action).
+          LOOP AT it_feature_control_mapping ASSIGNING <s_mapping> USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-action
+                                                                                               AND   controlled_subject_core_name = lv_req_action.
+            APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                            srcname = <s_mapping>-odata_v2_property_abap_name
+                            dstname = <s_mapping>-odata_v2_property_abap_name ) TO lt_mapping_tab.
+          ENDLOOP.
+        ENDLOOP.
+        LOOP AT it_req_associations INTO DATA(lv_req_association).
+          LOOP AT it_feature_control_mapping ASSIGNING <s_mapping> USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-create_by_association
+                                                                                               AND   controlled_subject_core_name = lv_req_association.
+            APPEND VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                            srcname = <s_mapping>-odata_v2_property_abap_name
+                            dstname = <s_mapping>-odata_v2_property_abap_name ) TO lt_mapping_tab.
+          ENDLOOP.
+        ENDLOOP.
+        APPEND VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) TO lt_mapping_tab.
+
+        DATA(lo_mover) = cl_abap_corresponding=>create( source      = <s_control_elements>
+                                                        destination = <s_data>
+                                                        mapping     = lt_mapping_tab ).
+
+      ENDIF.
+
+      lo_mover->execute( EXPORTING source      = <s_control_elements>
+                         CHANGING  destination = <s_data> ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD fill_control_substructures.
+    IF it_req_elems IS NOT INITIAL.
+      build_substruct_mappings_elem( EXPORTING it_req_elems               = it_req_elems
+                                               it_feature_control_mapping = it_feature_control_mapping
+                                               it_source_elements         = ct_control_elements
+                                               it_target_elements         = ct_data
+                                     IMPORTING eo_mover_sub_elem          = DATA(lo_mover_sub_elem) ).
+    ENDIF.
+    IF it_req_actions IS NOT INITIAL.
+      build_substruct_mappings_actio( EXPORTING it_req_actions             = it_req_actions
+                                                it_feature_control_mapping = it_feature_control_mapping
+                                                it_source_elements         = ct_control_elements
+                                                it_target_elements         = ct_data
+                                      IMPORTING eo_mover_sub_action        = DATA(lo_mover_sub_action) ).
+    ENDIF.
+    IF it_req_associations IS NOT INITIAL.
+      build_substruct_mappings_assoc( EXPORTING it_req_associations        = it_req_associations
+                                                it_feature_control_mapping = it_feature_control_mapping
+                                                it_source_elements         = ct_control_elements
+                                                it_target_elements         = ct_data
+                                      IMPORTING eo_mover_sub_assoc         = DATA(lo_mover_sub_assoc) ).
+    ENDIF.
+
+    LOOP AT ct_control_elements ASSIGNING FIELD-SYMBOL(<s_control_elements>).
+      DATA(lv_tabix)  = sy-tabix.
+      READ TABLE ct_data INDEX lv_tabix ASSIGNING FIELD-SYMBOL(<s_data>).
+      IF it_req_elems IS NOT INITIAL.
+        ASSIGN COMPONENT co_abap_names-field_control-complex_property_name OF STRUCTURE <s_data> TO FIELD-SYMBOL(<s_substruc_fc>).
+        lo_mover_sub_elem->execute( EXPORTING source      = <s_control_elements>
+                                    CHANGING  destination = <s_substruc_fc> ).
+      ENDIF.
+      IF it_req_actions IS NOT INITIAL.
+        ASSIGN COMPONENT co_abap_names-operation_control-complex_property_name OF STRUCTURE <s_data> TO FIELD-SYMBOL(<s_substruc_ac>).
+        ASSERT sy-subrc = 0.
+        lo_mover_sub_action->execute( EXPORTING source      = <s_control_elements>
+                                      CHANGING  destination = <s_substruc_ac> ).
+      ENDIF.
+      IF it_req_associations IS NOT INITIAL.
+        ASSIGN COMPONENT co_abap_names-create_by_association_control-complex_property_name OF STRUCTURE <s_data> TO FIELD-SYMBOL(<s_substruc_oc>).
+        ASSERT sy-subrc = 0.
+        lo_mover_sub_assoc->execute( EXPORTING source      = <s_control_elements>
+                                     CHANGING  destination = <s_substruc_oc> ).
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD map_action_control_value.
+    LOOP AT it_feature_control_mapping INTO DATA(ls_mapping) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-action
+                                                                                 AND controlled_subject_core_name = iv_action.    " old: referenced_action = iv_action
+*      ASSIGN COMPONENT ls_mapping-feature_control_element OF STRUCTURE cs_data TO FIELD-SYMBOL(<v_element>).
+      ASSIGN COMPONENT ls_mapping-odata_v2_property_abap_name OF STRUCTURE cs_data TO FIELD-SYMBOL(<v_element>).
+      IF sy-subrc = 0.
+        <v_element> = is_action_prop-enabled.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD map_association_control_value.
+    LOOP AT it_feature_control_mapping INTO DATA(ls_mapping) USING KEY subject_core_name WHERE dynamic_control_type    = if_sadl_load=>co_dynamic_control_type-create_by_association
+                                                                                   AND controlled_subject_core_name = iv_association.
+      ASSIGN COMPONENT ls_mapping-odata_v2_property_abap_name OF STRUCTURE cs_data TO FIELD-SYMBOL(<v_element>).
+      IF sy-subrc = 0.
+        <v_element> = is_association_prop-create_enabled.
+      ENDIF.
+    ENDLOOP.
+*    LOOP AT it_feature_control_mapping INTO DATA(ls_mapping) USING KEY ref_association WHERE referenced_association = iv_association.
+*      ASSIGN COMPONENT ls_mapping-feature_control_element OF STRUCTURE cs_data TO FIELD-SYMBOL(<v_element>).
+*      IF sy-subrc = 0.
+*        <v_element> = is_association_prop-create_enabled.
+*      ENDIF.
+*    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD map_element_control_value.
+    ASSIGN COMPONENT iv_control_element_name OF STRUCTURE cs_data TO FIELD-SYMBOL(<v_element>).
+    IF sy-subrc = 0.
+      IF is_dynamic_props-hidden = abap_true.               " hidden by BO RT
+        <v_element> = co_element_control_value-hidden.
+      ELSEIF is_dynamic_props-update_enabled = abap_false   " read-only by BO RT
+          OR is_element_control-read_only = abap_true      " static read-only
+             AND is_element_control-read_only_final = abap_true.
+        <v_element> = co_element_control_value-read_only.
+      ELSEIF is_dynamic_props-mandatory = abap_true         " mandatory by BO RT
+          OR is_element_control-mandatory = abap_true      " static mandatory
+             AND is_element_control-mandatory_final = abap_true
+             AND is_element_control-mandatory_op_restriction = if_sadl_entity=>co_mandatory_op_restriction-none.
+        <v_element> = co_element_control_value-mandatory.
+*       ELSEIF is_dynamic_props-update_enabled = abap_true
+*            AND is_element_control-read_only = abap_true
+*            AND is_element_control-read_only_final = abap_false
+*            AND is_element_control-read_only_op_restriction = if_sadl_entity=>co_read_only_op_restriction-create.
+**            <v_element> = co_element_control_value-read_only.
+*            cl_sadl_dev_prototypes=>rap_fc_ro_create_mand_upd(  ).
+      ELSE.
+        <v_element> = co_element_control_value-optional.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD map_entity_properties.
+    DATA lt_mapping_tab TYPE cl_abap_corresponding=>mapping_table.
+    READ TABLE it_feature_control_mapping ASSIGNING FIELD-SYMBOL(<s_mapping>) WITH KEY subject_sadl_name COMPONENTS dynamic_control_type = if_sadl_load=>co_dynamic_control_type-delete_entity
+                                                                                                       controlled_subject_sadl_name         = '' .
+    IF sy-subrc = 0.
+      INSERT VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                      srcname = 'DELETE_ENABLED'
+                      dstname = <s_mapping>-odata_v2_property_abap_name ) INTO TABLE lt_mapping_tab.
+    ENDIF.
+    READ TABLE it_feature_control_mapping ASSIGNING <s_mapping> WITH KEY subject_sadl_name COMPONENTS dynamic_control_type = if_sadl_load=>co_dynamic_control_type-update_entity
+                                                                                         controlled_subject_sadl_name         = '' .
+    IF sy-subrc = 0.
+      INSERT VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                      srcname = 'UPDATE_ENABLED'
+                      dstname = <s_mapping>-odata_v2_property_abap_name ) INTO TABLE lt_mapping_tab.
+    ENDIF.
+*    LOOP AT it_feature_control_mapping INTO DATA(ls_mapping) USING KEY ref_elem WHERE referenced_element = ``.
+*      IF ls_mapping-entity_deletable = abap_true.
+*        INSERT VALUE #( kind = cl_abap_corresponding=>mapping_component  srcname = 'DELETE_ENABLED'  dstname = ls_mapping-feature_control_element ) INTO TABLE lt_mapping_tab.
+*      ELSEIF ls_mapping-entity_updatable = abap_true.
+*        INSERT VALUE #( kind = cl_abap_corresponding=>mapping_component
+*                        srcname = 'UPDATE_ENABLED'  dstname = ls_mapping-feature_control_element ) INTO TABLE lt_mapping_tab.
+*      ENDIF.
+*    ENDLOOP.
+
+    IF lt_mapping_tab IS NOT INITIAL.
+      LOOP AT ct_data ASSIGNING FIELD-SYMBOL(<s_data>).
+        IF sy-tabix = 1.
+          INSERT VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) INTO TABLE lt_mapping_tab.
+          DATA(lo_mover) = cl_abap_corresponding=>create( source      = is_default_entity_props
+                                                          destination = <s_data>
+                                                          mapping     = lt_mapping_tab ).
+
+        ENDIF.
+        lo_mover->execute( EXPORTING source      = is_default_entity_props
+                           CHANGING  destination = <s_data> ).
+      ENDLOOP.
+
+      LOOP AT it_entity_props ASSIGNING FIELD-SYMBOL(<s_entity_props>).
+        READ TABLE ct_data INDEX <s_entity_props>-tabix ASSIGNING <s_data>.
+        IF sy-subrc = 0.
+          lo_mover->execute( EXPORTING source      = <s_entity_props>-properties
+                             CHANGING  destination = <s_data> ).
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD map_entity_props_substruc.
+    DATA lt_mapping_tab TYPE cl_abap_corresponding=>mapping_table.
+    IF line_exists( it_feature_control_mapping[ KEY subject_sadl_name COMPONENTS dynamic_control_type                 = if_sadl_load=>co_dynamic_control_type-delete_entity
+                                                                                 controlled_subject_sadl_name = '' ] ).
+      INSERT VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                      srcname = 'DELETE_ENABLED'
+                      dstname = co_abap_names-entity_control-deletable_property_name ) INTO TABLE lt_mapping_tab.
+    ENDIF.
+    IF line_exists( it_feature_control_mapping[ KEY subject_sadl_name COMPONENTS dynamic_control_type                 = if_sadl_load=>co_dynamic_control_type-update_entity
+                                                                                 controlled_subject_sadl_name = '' ] ).
+      INSERT VALUE #( kind    = cl_abap_corresponding=>mapping_component
+                      srcname = 'UPDATE_ENABLED'
+                      dstname = co_abap_names-entity_control-updatable_property_name ) INTO TABLE lt_mapping_tab.
+    ENDIF.
+
+    IF lt_mapping_tab IS NOT INITIAL.
+      LOOP AT ct_data ASSIGNING FIELD-SYMBOL(<s_data>).
+        DATA(lv_tabix) = sy-tabix.
+        ASSIGN COMPONENT co_abap_names-entity_control-complex_property_name OF STRUCTURE <s_data> TO FIELD-SYMBOL(<s_substruc_entity_c>).
+        ASSERT sy-subrc = 0.
+
+        IF lv_tabix = 1.
+          INSERT VALUE #( kind = cl_abap_corresponding=>mapping_except_all ) INTO TABLE lt_mapping_tab.
+          DATA(lo_mover) = cl_abap_corresponding=>create( source      = is_default_entity_props
+                                                          destination = <s_substruc_entity_c>
+                                                          mapping     = lt_mapping_tab ).
+
+        ENDIF.
+        lo_mover->execute( EXPORTING source      = is_default_entity_props
+                           CHANGING  destination = <s_substruc_entity_c> ).
+      ENDLOOP.
+
+      LOOP AT it_entity_props ASSIGNING FIELD-SYMBOL(<s_entity_props>).
+        READ TABLE ct_data INDEX <s_entity_props>-tabix ASSIGNING <s_data>.
+        IF sy-subrc = 0.
+          ASSIGN COMPONENT co_abap_names-entity_control-complex_property_name OF STRUCTURE <s_data> TO <s_substruc_entity_c>.
+          lo_mover->execute( EXPORTING source      = <s_entity_props>-properties
+                             CHANGING  destination = <s_substruc_entity_c> ).
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD read_and_map_properties.
+    DATA lr_default_control_elements TYPE REF TO data.
+    DATA lr_control_elements TYPE REF TO data.
+    FIELD-SYMBOLS <t_control_elements> TYPE STANDARD TABLE.
+    io_props->get_properties( EXPORTING it_key_values                 = it_keys
+                                        iv_fill_entity_properties     = iv_fill_entity_properties
+                                        it_requested_elements         = it_req_elems
+                                        it_requested_actions          = it_req_actions
+                                        it_requested_associations     = it_req_associations
+                              IMPORTING et_entity_properties          = DATA(lt_entity_props)
+                                        es_default_entity_properties  = DATA(ls_default_entity_props)
+                                        et_element_properties         = DATA(lt_elem_props)
+                                        et_default_element_properties = DATA(lt_default_elem_props)
+                                        et_action_properties          = DATA(lt_action_props)
+                                        et_default_action_properties  = DATA(lt_default_action_props)
+                                        et_association_properties     = DATA(lt_association_props)
+                                        et_default_assoc_properties   = DATA(lt_default_association_props) ).
+    CREATE DATA lr_default_control_elements LIKE LINE OF ct_data.
+    ASSIGN lr_default_control_elements->* TO FIELD-SYMBOL(<s_default_control_elements>).
+
+    IF iv_fill_entity_properties = abap_true.
+      IF iv_fill_substructures = abap_true.
+        map_entity_props_substruc( EXPORTING it_feature_control_mapping = it_feature_control_mapping
+                                             it_entity_props            = lt_entity_props
+                                             is_default_entity_props    = ls_default_entity_props
+                                   CHANGING  ct_data                    = ct_data ).
+      ELSE.
+        map_entity_properties( EXPORTING it_feature_control_mapping = it_feature_control_mapping
+                                         it_entity_props            = lt_entity_props
+                                         is_default_entity_props    = ls_default_entity_props
+                               CHANGING  ct_data                    = ct_data ).
+      ENDIF.
+    ENDIF.
+
+    IF it_req_elems IS NOT INITIAL OR it_req_actions IS NOT INITIAL OR it_req_associations IS NOT INITIAL.
+      " 1) evaluate default properties into one line
+      build_line_with_default_props(
+            EXPORTING
+              it_default_association_props = lt_default_association_props
+              it_default_action_props      = lt_default_action_props
+              it_default_elem_props        = lt_default_elem_props
+              it_req_elems                 = it_req_elems
+              it_req_actions               = it_req_actions
+              it_req_associations          = it_req_associations
+              it_feature_control_mapping   = it_feature_control_mapping
+              it_element_control           = it_element_control
+            CHANGING
+              ct_default_control_elements = <s_default_control_elements> ).
+
+      " 2) build data table and pre-fill it with default properties
+      CREATE DATA lr_control_elements LIKE STANDARD TABLE OF <s_default_control_elements>.
+      ASSIGN lr_control_elements->* TO <t_control_elements>.
+      DO lines( ct_data ) TIMES.
+        APPEND <s_default_control_elements> TO <t_control_elements>.
+      ENDDO.
+
+      " 3) add dynamic properties
+      add_dynamic_props_to_table(
+            EXPORTING
+              it_association_props       = lt_association_props
+              it_action_props            = lt_action_props
+              it_elem_props              = lt_elem_props
+              it_feature_control_mapping = it_feature_control_mapping
+              it_element_control         = it_element_control
+            CHANGING
+              ct_control_elements      = <t_control_elements> ).
+
+      " 4) move to actual data table (entity controls already filled)
+      IF iv_fill_substructures = abap_true.
+        fill_control_substructures(
+              EXPORTING
+                it_feature_control_mapping = it_feature_control_mapping
+                it_req_associations        = it_req_associations
+                it_req_actions             = it_req_actions
+                it_req_elems               = it_req_elems
+              CHANGING
+                ct_data                    = ct_data
+                ct_control_elements        = <t_control_elements> ).
+      ELSE.
+        fill_control_fields(
+              EXPORTING
+                it_req_elems               = it_req_elems
+                it_req_actions             = it_req_actions
+                it_req_associations        = it_req_associations
+                it_feature_control_mapping = it_feature_control_mapping
+              CHANGING
+                ct_control_elements        = <t_control_elements>
+                ct_data                    = ct_data ).
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.

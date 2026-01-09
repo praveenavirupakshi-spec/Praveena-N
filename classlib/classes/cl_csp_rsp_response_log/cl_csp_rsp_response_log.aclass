@@ -1,0 +1,162 @@
+CLASS cl_csp_rsp_response_log DEFINITION
+PUBLIC
+FINAL
+CREATE PRIVATE
+GLOBAL FRIENDS cl_csp_rsp_log_factory.
+
+  PUBLIC SECTION.
+    INTERFACES if_csp_rsp_prc_ctx_log.
+
+  PRIVATE SECTION.
+    DATA mt_log_entry TYPE tt_behavior_log.
+
+    METHODS constructor.
+
+ENDCLASS.
+
+
+
+CLASS CL_CSP_RSP_RESPONSE_LOG IMPLEMENTATION.
+
+
+  METHOD constructor.
+
+    if_csp_rt_prc_ctx_wrapper~mr_process_context_parameter = REF #( mt_log_entry ).
+
+  ENDMETHOD.
+
+
+  METHOD if_abap_behv_log~add.
+
+    FIELD-SYMBOLS <lt_logged_instance> TYPE STANDARD TABLE.
+
+
+    " Get or create log entry for the supplied log kind + entity
+    " ------------------------------------------------------------------------
+    READ TABLE mt_log_entry WITH TABLE KEY kind        = kind
+                                           entity_name = entity_name
+         ASSIGNING FIELD-SYMBOL(<ls_log_entry>).
+    IF sy-subrc <> 0.
+
+      INSERT VALUE #( kind        = kind
+                      entity_name = entity_name ) INTO TABLE mt_log_entry
+             ASSIGNING <ls_log_entry>.
+      CREATE DATA <ls_log_entry>-instances_ref LIKE instances.
+
+    ENDIF.
+    " ------------------------------------------------------------------------
+
+
+    " Append supplied instances to the log entry
+    ASSIGN <ls_log_entry>-instances_ref->* TO <lt_logged_instance>.
+    <lt_logged_instance> = CORRESPONDING #( BASE ( <lt_logged_instance> ) instances ).
+
+  ENDMETHOD.
+
+
+  METHOD if_csp_rsp_log_read_only~fill_wrappers_from_log_entries.
+
+    FIELD-SYMBOLS <lt_response> TYPE STANDARD TABLE.
+
+
+    DATA(lo_adder_factory) = cl_csp_rsp_adder_factory=>get_instance( ).
+
+
+    " Process each log entry (log kind + entity) individually
+    LOOP AT mt_log_entry ASSIGNING FIELD-SYMBOL(<ls_log_entry>).
+
+      ASSIGN <ls_log_entry>-instances_ref->* TO <lt_response>.
+      CHECK <lt_response> IS NOT INITIAL.
+
+      " Get wrapper to fill from the supplied wrapper map via the current log kind.
+      " If no matching wrapper map entry was supplied, we exit with a dump.
+      READ TABLE it_wrapper_map WITH TABLE KEY log_kind = <ls_log_entry>-kind
+           ASSIGNING FIELD-SYMBOL(<ls_wrapper_map>).
+      IF sy-subrc <> 0.
+
+        RAISE SHORTDUMP NEW cx_csp_utl_act( textid   = cx_csp_utl_act=>illegal_log_kind
+                                            log_kind = <ls_log_entry>-kind )->enrich( ).
+
+      ENDIF.
+
+
+      " Supplying an unbound wrapper means that the current log kind is permitted,
+      " but the consumer is not interested in its entries.
+      CHECK <ls_wrapper_map>-response_wrapper IS BOUND.
+
+      " Fill instances of the current log entry into the correct component of the
+      " response structure contained in the supplied wrapper
+      DATA(lo_adder) = lo_adder_factory->create_corresponding_adder( <ls_log_entry>-entity_name ).
+      <ls_wrapper_map>-response_wrapper->add_rsp_entries_from_instances( it_instance = <lt_response>
+                                                                         io_adder    = lo_adder ).
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD if_csp_rsp_log_read_only~get_log_entries.
+
+    rt_result = mt_log_entry.
+
+  ENDMETHOD.
+
+
+  METHOD if_csp_rsp_log_read_only~get_log_entry_instances.
+
+    " Get matching (response kind + entity) log entry
+    READ TABLE mt_log_entry ASSIGNING FIELD-SYMBOL(<ls_log_entry>)
+         WITH KEY kind        = iv_response_kind
+                  entity_name = iv_entity_name.
+
+    IF sy-subrc <> 0.
+
+      " Log does not contain entry for requested response kind + entity
+      " --> create log entry with initial instance table of correct type
+      INSERT VALUE #( kind        = iv_response_kind
+                      entity_name = iv_entity_name ) INTO TABLE mt_log_entry
+             ASSIGNING <ls_log_entry>.
+
+      IF iv_entity_name IS NOT INITIAL.
+
+        " A real entity: get response table type from entity metadata
+        <ls_log_entry>-instances_ref = cl_csp_md_entity_factory=>get_instance(
+                                         )->get_entity( iv_entity_name
+                                         )->for_runtime(
+                                         )->new_table_for_response( iv_response_kind ).
+
+      ELSE.
+
+        " %OTHER: table type is always the same
+
+        " Only allowed for REPORTED and REPORTED_LATE
+        ASSERT iv_response_kind = c_response_kind-reported OR
+               iv_response_kind = c_response_kind-reported_late.
+
+        <ls_log_entry>-instances_ref = NEW tt_behavior_message( ).
+
+      ENDIF.
+
+    ENDIF.
+
+    rrt_rsp_log_entry_instance = <ls_log_entry>-instances_ref.
+
+  ENDMETHOD.
+
+
+  METHOD if_csp_rsp_log_write~add_behavior_response.
+
+    LOOP AT it_behavior_response ASSIGNING FIELD-SYMBOL(<ls_behavior_response>).
+
+      " Create new log entry
+      INSERT VALUE #( entity_name = <ls_behavior_response>-entity_name
+                      kind        = iv_kind ) INTO TABLE mt_log_entry ASSIGNING FIELD-SYMBOL(<ls_log_entry>).
+      " Copy instances
+      ASSIGN <ls_behavior_response>-entries->* TO FIELD-SYMBOL(<lt_behavior_response_entry>).
+      CREATE DATA <ls_log_entry>-instances_ref LIKE <lt_behavior_response_entry>.
+      <ls_log_entry>-instances_ref->* = <lt_behavior_response_entry>.
+
+    ENDLOOP.
+
+  ENDMETHOD.
+ENDCLASS.

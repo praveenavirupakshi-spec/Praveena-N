@@ -1,0 +1,610 @@
+CLASS cl_rap_entity_transactional DEFINITION
+  PUBLIC
+  FINAL
+  CREATE PUBLIC.
+
+  PUBLIC SECTION.
+
+    INTERFACES if_badi_interface .
+    INTERFACES if_sadl_entity_container_fctry .
+    INTERFACES if_sadl_entity_transactional .
+    INTERFACES if_sadl_entity_transact_props .
+
+    METHODS constructor
+      IMPORTING
+        !iv_entity_id TYPE sadl_entity_id
+      RAISING
+        cx_sadl_contract_violation.
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+    CONSTANTS co_type_cds TYPE sadl_entity_type VALUE 'CDS'.
+
+    DATA mv_entity_id             TYPE sadl_entity_id.
+    DATA mo_message_handler       TYPE REF TO cl_sadl_frwk_message_handler.
+    DATA mo_container_factory     TYPE REF TO if_sadl_entity_container_fctry.
+    DATA mo_transaction_processor TYPE REF TO if_rap_transaction_processor.
+    DATA mv_cid_counter TYPE i.
+    DATA mo_entity_metadata       TYPE REF TO cl_rap_bhv_rt_entity_metadata.
+
+    METHODS _get_container_factory RETURNING VALUE(ro_container_factory) TYPE REF TO if_sadl_entity_container_fctry.
+    METHODS _new_content_id RETURNING VALUE(rv_content_id) TYPE string.
+ENDCLASS.
+
+
+
+CLASS CL_RAP_ENTITY_TRANSACTIONAL IMPLEMENTATION.
+
+
+  METHOD constructor.
+    mv_entity_id = iv_entity_id.
+    DATA(lo_transaction_manager) =  cl_sadl_entity_trans_factory=>get_transactional_provider( co_type_cds )->get_transaction_manager( co_type_cds ).
+    mo_message_handler = CAST #( lo_transaction_manager->if_sadl_transaction_manager~get_message_handler( ) ).
+    ASSERT cl_rap_bhv_rt_entity_metadata=>get( EXACT #( iv_entity_id ) )->is_transactional_from_bdef( ).
+    mo_transaction_processor = CAST cl_rap_transaction_manager( lo_transaction_manager )->get_transaction_processor( ).
+    mo_entity_metadata = cl_rap_bhv_rt_entity_metadata=>get( EXACT #( mv_entity_id ) ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_container_fctry~create_action_parameter_ref.
+    rr_data = _get_container_factory( )->create_action_parameter_ref( iv_action_name ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_container_fctry~create_entity_key_struct_ref.
+    rr_structure_ref = _get_container_factory( )->create_entity_key_struct_ref( iv_alternative_key_name ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_container_fctry~create_entity_key_table_ref.
+    rr_table_ref = _get_container_factory( )->create_entity_key_table_ref( iv_alternative_key_name ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_container_fctry~create_entity_structure_ref.
+    rr_structure_ref = _get_container_factory( )->create_entity_structure_ref( ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_container_fctry~create_entity_table_ref.
+    rr_table_ref = _get_container_factory( )->create_entity_table_ref( ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~create.
+    CLEAR et_failed.
+    LOOP AT ct_entity_data ASSIGNING FIELD-SYMBOL(<s_entity_data>).
+      DATA(lv_index) = sy-tabix.
+      DATA(lv_failed) = abap_false.
+      if_sadl_entity_transactional~create_single( EXPORTING iv_requested_alternative_key = iv_requested_alternative_key
+                                                  IMPORTING ev_failed                    = lv_failed
+                                                  CHANGING  cs_entity_data               = <s_entity_data> ).
+      CHECK lv_failed = abap_true.
+      INSERT lv_index INTO TABLE et_failed.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~create_by_association.
+    CLEAR: ev_source_failed, et_target_failed.
+    LOOP AT ct_target_entity_data ASSIGNING FIELD-SYMBOL(<s_target_entity_data>).
+      DATA(lv_index) = sy-tabix.
+      DATA(lv_target_failed) = abap_false.
+      if_sadl_entity_transactional~create_by_association_single( EXPORTING iv_requested_target_alt_key    = iv_requested_target_alt_key
+                                                                           iv_source_alternative_key_name = iv_source_alternative_key_name
+                                                                           iv_association_name            = iv_association_name
+                                                                           is_source_key_values           = is_source_key_values
+                                                                 IMPORTING ev_source_failed               = ev_source_failed
+                                                                           ev_target_failed               = lv_target_failed
+                                                                 CHANGING  cs_target_entity_data          = <s_target_entity_data> ).
+      CHECK lv_target_failed = abap_true.
+      INSERT lv_index INTO TABLE et_target_failed.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~create_by_association_single.
+    DATA lo_reporter TYPE REF TO if_rap_reporter.
+    lo_reporter = NEW cl_rap_reporter( iv_failure_mode         = if_rap_failure_reporter=>co_failure_mode-store_failed_keys
+                                       io_sadl_message_handler = mo_message_handler ).
+
+    DATA(lv_assoc_name) =  EXACT abp_association_name( iv_association_name ).
+    DATA(lv_target_id) = mo_entity_metadata->get_association_target( lv_assoc_name ).
+    DATA(ls_assoc_control) = mo_entity_metadata->get_association_control( lv_assoc_name ).
+    IF ls_assoc_control-create_enabled <> abap_true.
+      RAISE EXCEPTION cx_sadl_entity_cud_disabled=>create_by_assoc_not_enabled( iv_entity_id        = mv_entity_id
+                                                                                iv_association_name = iv_association_name ).
+    ENDIF.
+
+    DATA(lt_elements) = mo_entity_metadata->get_create_by_assoc_elements( EXACT #( iv_association_name ) ).
+
+    mo_transaction_processor->modify( it_create   = VALUE #( ( entity_id               = lv_target_id
+                                                               content_id              = _new_content_id( )
+                                                               provided_elements       = lt_elements
+                                                               rs_entity_data          = REF #( cs_target_entity_data )
+                                                               source-association_name = iv_association_name
+                                                               source-entity_id        = mv_entity_id
+                                                               source-rs_key_values    = REF #( is_source_key_values ) ) )
+                                      io_reporter = lo_reporter ).
+    ev_source_failed = lo_reporter->is_failed( ).
+    ev_target_failed = ev_source_failed.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~create_single.
+    DATA lo_reporter TYPE REF TO if_rap_reporter.
+
+    IF mo_entity_metadata->get_entity_control( )-create_enabled <> abap_true.
+      RAISE EXCEPTION cx_sadl_entity_cud_disabled=>create_not_enabled( mv_entity_id ).
+    ENDIF.
+
+    lo_reporter = NEW cl_rap_reporter( iv_failure_mode         = if_rap_failure_reporter=>co_failure_mode-store_failed_keys
+                                       io_sadl_message_handler = mo_message_handler ).
+    DATA(lt_elements) = mo_entity_metadata->get_create_elements( ).
+
+    mo_transaction_processor->modify( it_create   = VALUE #( ( entity_id         = mv_entity_id
+                                                               content_id        = _new_content_id( )
+                                                               provided_elements = lt_elements "VALUE #( FOR <elem> IN lt_elements ( <elem>-name ) )
+                                                               rs_entity_data    = REF #( cs_entity_data ) ) )
+                                      io_reporter = lo_reporter ).
+    ev_failed = lo_reporter->is_failed( ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~delete.
+    CLEAR et_failed.
+    LOOP AT it_key_values ASSIGNING FIELD-SYMBOL(<s_key_values>).
+      DATA(lv_index) = sy-tabix.
+      DATA(lv_failed) = abap_false.
+      if_sadl_entity_transactional~delete_single( EXPORTING iv_alternative_key_name = iv_alternative_key_name
+                                                            is_key_values           = <s_key_values>
+                                                  IMPORTING ev_failed               = lv_failed ).
+      CHECK lv_failed = abap_true.
+      INSERT lv_index INTO TABLE et_failed.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~delete_single.
+    DATA lo_reporter TYPE REF TO if_rap_reporter.
+
+    IF mo_entity_metadata->get_entity_control( )-delete_enabled <> abap_true.
+      RAISE EXCEPTION cx_sadl_entity_cud_disabled=>delete_not_enabled( mv_entity_id ).
+    ENDIF.
+
+    lo_reporter = NEW cl_rap_reporter( iv_failure_mode         = if_rap_failure_reporter=>co_failure_mode-store_failed_keys
+                                       io_sadl_message_handler = mo_message_handler ).
+    mo_transaction_processor->modify( it_delete   = VALUE #( ( entity_id         = mv_entity_id
+                                                               rs_key_values     = REF #( is_key_values )
+                                                               precondition-type = if_sadl_changeset=>co_instance_precondition_type-any_exists ) ) " PN 12.10.2020
+                                      io_reporter = lo_reporter ).
+    ev_failed = lo_reporter->is_failed( ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~execute.
+    DATA lo_reporter TYPE REF TO cl_rap_reporter.
+
+    CLEAR: et_failed, ev_static_action_failed, et_data.
+
+    lo_reporter = NEW cl_rap_reporter( iv_failure_mode         = if_rap_failure_reporter=>co_failure_mode-store_failed_keys
+                                       io_sadl_message_handler = mo_message_handler ).
+    IF mo_entity_metadata->is_function( EXACT #( iv_action_name ) ).
+      mo_transaction_processor->execute_function( EXPORTING iv_entity              = mv_entity_id
+                                                            iv_name                = iv_action_name
+                                                            it_keys                = it_key_values
+                                                            is_parameters          = i_action_parameters
+                                                            it_requested_elements  = it_requested_elements
+                                                            io_reporter            = lo_reporter
+                                                            it_existence_validated = it_existence_validated
+                                                  IMPORTING et_result              = et_data ).
+    ELSE.
+      mo_transaction_processor->modify( it_action   = VALUE #( ( entity_id               = mv_entity_id
+                                                                 name                    = iv_action_name
+                                                                 rs_importing_parameters = COND #( WHEN i_action_parameters IS SUPPLIED
+                                                                                                   THEN REF #( i_action_parameters ) )
+                                                                 rt_key_values           = REF #( it_key_values )
+                                                                 r_returning_parameters  = REF #( et_data )
+                                                                 requested_elements      = it_requested_elements
+                                                                 existence_validated     = it_existence_validated ) )
+                                        io_reporter = lo_reporter ).
+    ENDIF.
+    IF it_key_values IS INITIAL.
+      ev_static_action_failed = lo_reporter->if_rap_reporter~is_failed( ).
+    ELSE.
+      lo_reporter->get_failed_indexes( EXPORTING iv_entity         = mv_entity_id
+                                                 it_keys           = it_key_values
+                                       IMPORTING et_failed_indexes = et_failed ).
+    ENDIF.
+    ev_failure_reason = lo_reporter->if_rap_reporter~get_failure_reason( ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~get_message_handler.
+    ro_message_handler = mo_message_handler.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~read.
+    DATA lo_reporter TYPE REF TO cl_rap_reporter.
+
+*----- alternative keys are not supported
+    IF NOT iv_alternative_key_name IS INITIAL.
+      RAISE EXCEPTION NEW cx_sadl_entity( textid    = cx_sadl_entity=>cx_unknown_alt_key
+                                          name      = iv_alternative_key_name
+                                          entity_id = mv_entity_id ).
+    ENDIF.
+
+    lo_reporter = NEW #( iv_failure_mode = if_rap_failure_reporter=>co_failure_mode-store_failed_keys ).
+    mo_transaction_processor->read( EXPORTING iv_entity             = mv_entity_id
+                                              it_keys               = it_key_values
+                                              it_requested_elements = it_requested_elements
+                                              io_failure_reporter   = lo_reporter
+                                    IMPORTING et_result             = et_entity_data ).
+    lo_reporter->get_failed_indexes( EXPORTING iv_entity         = mv_entity_id
+                                               it_keys           = it_key_values
+                                     IMPORTING et_failed_indexes = et_failed ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~read_by_association.
+
+    DATA lo_reporter TYPE REF TO cl_rap_reporter.
+
+*----- alternative keys are not supported
+    IF NOT iv_source_alternative_key_name IS INITIAL.
+      RAISE EXCEPTION NEW cx_sadl_entity( textid    = cx_sadl_entity=>cx_unknown_alt_key
+                                          name      = iv_source_alternative_key_name
+                                          entity_id = mv_entity_id ).
+    ENDIF.
+    IF NOT iv_target_alternative_key_name IS INITIAL.
+      DATA(lv_target_id) = cl_sadl_entity_factory=>get_instance( )->get_entity(
+        iv_id   = mv_entity_id
+        iv_type = co_type_cds )->get_association( iv_association_name )-target_id.
+      RAISE EXCEPTION NEW cx_sadl_entity( textid    = cx_sadl_entity=>cx_unknown_alt_key
+                                          name      = iv_target_alternative_key_name
+                                          entity_id = lv_target_id ).
+    ENDIF.
+
+    lo_reporter = NEW #( iv_failure_mode = if_rap_failure_reporter=>co_failure_mode-store_failed_keys ).
+    mo_transaction_processor->read( EXPORTING iv_entity             = mv_entity_id
+                                              it_keys               = it_source_key_values
+                                              iv_association        = iv_association_name
+                                              it_requested_elements = it_requested_elements
+                                              io_failure_reporter   = lo_reporter
+                                    IMPORTING et_result             = et_target_entity_data
+                                              et_links              = et_links ).
+    lo_reporter->get_failed_indexes( EXPORTING iv_entity         = mv_entity_id
+                                               it_keys           = it_source_key_values
+                                     IMPORTING et_failed_indexes = et_source_failed ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~read_by_association_single.
+    DATA lr_data TYPE REF TO data.
+    FIELD-SYMBOLS: <t_source_keys> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS: <t_data> TYPE STANDARD TABLE.
+
+    CLEAR: et_target_entity_data, ev_source_failed.
+    CREATE DATA lr_data LIKE STANDARD TABLE OF is_source_key_values.
+    ASSIGN lr_data->* TO <t_source_keys>.
+    INSERT is_source_key_values INTO TABLE <t_source_keys>.
+    CREATE DATA lr_data LIKE et_target_entity_data.
+    ASSIGN lr_data->* TO <t_data>.
+
+    if_sadl_entity_transactional~read_by_association( EXPORTING iv_source_alternative_key_name = iv_source_alternative_key_name
+                                                                iv_target_alternative_key_name = iv_target_alternative_key_name
+                                                                iv_association_name            = iv_association_name
+                                                                iv_target_edit_mode            = iv_target_edit_mode
+                                                                it_requested_elements          = it_requested_elements
+                                                                it_source_key_values           = <t_source_keys>
+                                                      IMPORTING et_source_failed               = DATA(lt_source_failed)
+                                                                et_target_entity_data          = <t_data> ).
+
+    IF lt_source_failed IS INITIAL.
+      et_target_entity_data = <t_data>.
+    ELSE.
+      ev_source_failed = abap_true.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~read_keys_by_association.
+    DATA lt_key_element_names TYPE if_sadl_entity_transactional=>tt_element_names.
+    DATA(lv_target_id) = EXACT sadl_entity_id( mo_entity_metadata->get_association_target( EXACT #( iv_association_name ) ) ).
+
+    cl_sadl_entity_rt_access_fctry=>get_entity( iv_type = cl_sadl_entity_factory=>co_type-cds iv_id = lv_target_id )->get_primary_key_elements(
+        IMPORTING et_primary_key_elements = DATA(lt_key_elements_with_types) ).
+    lt_key_element_names = VALUE #( FOR <s_key> IN lt_key_elements_with_types ( <s_key>-name ) ).
+
+    if_sadl_entity_transactional~read_by_association( EXPORTING iv_association_name            = iv_association_name
+                                                                iv_source_alternative_key_name = iv_source_alternative_key_name
+                                                                it_source_key_values           = it_source_key_values
+                                                                iv_target_alternative_key_name = iv_target_alternative_key_name
+                                                                iv_target_edit_mode            = iv_target_edit_mode
+                                                                it_requested_elements          = lt_key_element_names
+                                                      IMPORTING et_source_failed               = et_source_failed
+                                                                et_target_entity_data          = et_target_key_values
+                                                                et_links                       = et_links ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~read_key_by_association_single.
+    DATA lt_key_element_names TYPE if_sadl_entity_transactional=>tt_element_names.
+    DATA(lv_target_id) = EXACT sadl_entity_id( mo_entity_metadata->get_association_target( EXACT #( iv_association_name ) ) ).
+
+    cl_sadl_entity_rt_access_fctry=>get_entity( iv_type = cl_sadl_entity_factory=>co_type-cds iv_id = lv_target_id )->get_primary_key_elements(
+        IMPORTING et_primary_key_elements = DATA(lt_key_elements_with_types) ).
+    lt_key_element_names = VALUE #( FOR <s_key> IN lt_key_elements_with_types ( <s_key>-name ) ).
+
+    if_sadl_entity_transactional~read_by_association_single( EXPORTING iv_association_name            = iv_association_name
+                                                                       iv_source_alternative_key_name = iv_source_alternative_key_name
+                                                                       is_source_key_values           = is_source_key_values
+                                                                       iv_target_alternative_key_name = iv_target_alternative_key_name
+                                                                       iv_target_edit_mode            = iv_target_edit_mode
+                                                                       it_requested_elements          = lt_key_element_names
+                                                             IMPORTING ev_source_failed               = ev_source_failed
+                                                                       et_target_entity_data          = et_target_key_values ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~read_single.
+    DATA lr_data TYPE REF TO data.
+    FIELD-SYMBOLS: <t_keys> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS: <t_data> TYPE STANDARD TABLE.
+
+    CLEAR: es_entity_data, ev_failed.
+    CREATE DATA lr_data LIKE STANDARD TABLE OF is_key_values.
+    ASSIGN lr_data->* TO <t_keys>.
+    INSERT is_key_values INTO TABLE <t_keys>.
+    CREATE DATA lr_data LIKE STANDARD TABLE OF es_entity_data.
+    ASSIGN lr_data->* TO <t_data>.
+
+    if_sadl_entity_transactional~read( EXPORTING iv_alternative_key_name = iv_alternative_key_name
+                                                 it_requested_elements   = it_requested_elements
+                                                 it_key_values           = <t_keys>
+                                                 iv_edit_mode            = iv_edit_mode
+                                       IMPORTING et_failed               = DATA(lt_failed)
+                                                 et_entity_data          = <t_data> ).
+
+    IF lt_failed IS INITIAL.
+      IF es_entity_data IS SUPPLIED.
+        es_entity_data = <t_data>[ 1 ].
+      ENDIF.
+    ELSE.
+      ev_failed = abap_true.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~update.
+    CLEAR et_failed.
+    LOOP AT it_entity_data ASSIGNING FIELD-SYMBOL(<s_entity_data>).
+      DATA(lv_index) = sy-tabix.
+      DATA(lv_failed) = abap_false.
+      if_sadl_entity_transactional~update_single( EXPORTING iv_alternative_key_name = iv_alternative_key_name
+                                                            is_entity_data          = <s_entity_data>
+                                                            it_updated_elements     = VALUE #( it_updated_elements_per_tabix[ tabix = lv_index ]-elements OPTIONAL )
+                                                  IMPORTING ev_failed               = lv_failed ).
+      CHECK lv_failed = abap_true.
+      INSERT lv_index INTO TABLE et_failed.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transactional~update_single.
+    DATA lo_reporter TYPE REF TO if_rap_reporter.
+
+    IF mo_entity_metadata->get_entity_control( )-update_enabled <> abap_true.
+      RAISE EXCEPTION cx_sadl_entity_cud_disabled=>update_not_enabled( mv_entity_id ).
+    ENDIF.
+
+    lo_reporter = NEW cl_rap_reporter( iv_failure_mode         = if_rap_failure_reporter=>co_failure_mode-store_failed_keys
+                                       io_sadl_message_handler = mo_message_handler ).
+    mo_transaction_processor->modify( it_update   = VALUE #( ( entity_id        = mv_entity_id
+                                                               updated_elements = it_updated_elements
+                                                               rs_entity_data   = REF #( is_entity_data ) ) )
+                                      io_reporter = lo_reporter ).
+    ev_failed = lo_reporter->is_failed( ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties.
+    DATA lo_reporter TYPE REF TO if_rap_reporter.
+
+*----- alternative keys are not supported
+    IF NOT iv_alternative_key_name IS INITIAL.
+      RAISE EXCEPTION NEW cx_sadl_entity( textid    = cx_sadl_entity=>cx_unknown_alt_key
+                                          name      = iv_alternative_key_name
+                                          entity_id = mv_entity_id ).
+    ENDIF.
+
+    lo_reporter = NEW cl_rap_reporter( io_sadl_message_handler = mo_message_handler ).
+
+    mo_transaction_processor->get_properties( EXPORTING iv_entity                     = mv_entity_id
+                                                        it_keys                       = it_key_values
+                                                        iv_fill_entity_properties     = iv_fill_entity_properties
+                                                        it_requested_elements         = it_requested_elements
+                                                        it_requested_actions          = it_requested_actions
+                                                        it_requested_associations     = it_requested_associations
+                                                        io_failure_reporter           = lo_reporter
+                                              IMPORTING et_entity_properties          = et_entity_properties
+                                                        es_default_entity_properties  = es_default_entity_properties
+                                                        et_element_properties         = et_element_properties
+                                                        et_default_element_properties = et_default_element_properties
+                                                        et_action_properties          = et_action_properties
+                                                        et_default_action_properties  = et_default_action_properties
+                                                        et_association_properties     = et_association_properties
+                                                        et_default_assoc_properties   = et_default_assoc_properties ).
+
+*    IF lo_reporter->is_failed( ).
+*      RAISE EXCEPTION NEW cx_sadl_contract_violation( ).
+*    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_action.
+    CLEAR et_failed.
+
+    if_sadl_entity_transact_props~get_properties( EXPORTING it_key_values                = it_key_values
+                                                            iv_alternative_key_name      = iv_alternative_key_name
+                                                            it_requested_actions         = VALUE #( ( iv_action_name ) )
+                                                  IMPORTING et_action_properties         = DATA(lt_action_properties)
+                                                            et_default_action_properties = DATA(lt_default_action_properties) ).
+
+    et_properties = VALUE #( FOR i = 1 THEN i + 1 UNTIL i > lines( it_key_values )
+                              ( enabled = VALUE #( lt_action_properties[ action = iv_action_name tabix = i ]-properties-enabled
+                                                   DEFAULT VALUE #( lt_default_action_properties[ action = iv_action_name ]-properties-enabled
+                                                                    DEFAULT abap_true ) ) ) ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_action_single.
+    DATA lr_keys TYPE REF TO data.
+    FIELD-SYMBOLS: <t_keys> TYPE STANDARD TABLE.
+
+    CLEAR es_properties.
+    CREATE DATA lr_keys LIKE STANDARD TABLE OF is_key_values.
+    ASSIGN lr_keys->* TO <t_keys>.
+    APPEND is_key_values TO <t_keys>.
+
+    if_sadl_entity_transact_props~get_properties_action( EXPORTING iv_action_name          = iv_action_name
+                                                                   iv_alternative_key_name = iv_alternative_key_name
+                                                                   it_key_values           = <t_keys>
+                                                         IMPORTING et_failed               = DATA(lt_failed)
+                                                                   et_properties           = DATA(lt_properties) ).
+
+    ev_failed = boolc( NOT lt_failed IS INITIAL ).
+    CHECK ev_failed = abap_false.
+    es_properties = VALUE #( lt_properties[ 1 ]-enabled ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_association.
+    CLEAR et_failed.
+*    DATA(lo_rt_access) = cl_sadl_entity_rt_access_fctry=>get_rap_entity( iv_id = mv_entity_id ).
+*    DATA(lv_create_enabled) = lo_rt_access->is_association_create_enabled( iv_association_name ).
+*    et_properties = VALUE #( FOR <key> IN it_key_values ( enabled = abap_true  create_enabled = lv_create_enabled ) ).
+
+    if_sadl_entity_transact_props~get_properties( EXPORTING it_key_values               = it_key_values
+                                                            iv_alternative_key_name     = iv_alternative_key_name
+                                                            it_requested_associations   = VALUE #( ( iv_association_name ) )
+                                                  IMPORTING et_association_properties   = DATA(lt_association_properties)
+                                                            et_default_assoc_properties = DATA(lt_default_assoc_properties) ).
+
+    et_properties = VALUE #( FOR i = 1 THEN i + 1 UNTIL i > lines( it_key_values )
+                              ( enabled = VALUE #( lt_association_properties[ association = iv_association_name tabix = i ]-properties-enabled
+                                                   DEFAULT VALUE #( lt_default_assoc_properties[ association = iv_association_name ]-properties-enabled
+                                                                    DEFAULT abap_true ) )
+                               create_enabled = VALUE #( lt_association_properties[ association = iv_association_name tabix = i ]-properties-create_enabled
+                                                   DEFAULT VALUE #( lt_default_assoc_properties[ association = iv_association_name ]-properties-create_enabled
+                                                                    DEFAULT abap_true ) ) ) ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_assoc_single.
+    DATA lr_keys TYPE REF TO data.
+    FIELD-SYMBOLS <t_keys> TYPE STANDARD TABLE.
+
+    CLEAR es_properties.
+    CREATE DATA lr_keys LIKE STANDARD TABLE OF is_key_values WITH EMPTY KEY.
+    ASSIGN lr_keys->* TO <t_keys>.
+    APPEND is_key_values TO <t_keys>.
+
+    if_sadl_entity_transact_props~get_properties_association( EXPORTING iv_association_name     = iv_association_name
+                                                                        iv_alternative_key_name = iv_alternative_key_name
+                                                                        it_key_values           = <t_keys>
+                                                              IMPORTING et_failed               = DATA(lt_failed)
+                                                                        et_properties           = DATA(lt_properties) ).
+    ev_failed = boolc( NOT lt_failed IS INITIAL ).
+    CHECK ev_failed = abap_false.
+    es_properties = VALUE #( lt_properties[ 1 ] ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_elements.
+    CLEAR et_failed.
+
+    if_sadl_entity_transact_props~get_properties( EXPORTING it_key_values                 = it_key_values
+                                                            iv_alternative_key_name       = iv_alternative_key_name
+                                                            it_requested_elements         = it_requested_elements
+                                                  IMPORTING et_element_properties         = DATA(lt_element_properties)
+                                                            et_default_element_properties = DATA(lt_default_element_properties) ).
+
+    et_props_by_tabix_and_elems = VALUE #( FOR i = 1 THEN i + 1 UNTIL i > lines( it_key_values ) FOR <element> IN it_requested_elements
+                              ( tabix = i element_name = <element>
+                                properties  = VALUE #( lt_element_properties[ tabix = i element_name = <element>  ]-properties
+                                                   DEFAULT VALUE #( lt_default_element_properties[ element_name = <element> ]-properties
+                                                                    DEFAULT VALUE #( hidden = abap_false update_enabled = abap_true mandatory = abap_false ) ) ) ) ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_elements_single.
+    DATA lr_keys TYPE REF TO data.
+    FIELD-SYMBOLS <t_keys> TYPE STANDARD TABLE.
+
+    CLEAR et_properties_by_element.
+    CREATE DATA lr_keys LIKE STANDARD TABLE OF is_key_values WITH EMPTY KEY.
+    ASSIGN lr_keys->* TO <t_keys>.
+    APPEND is_key_values TO <t_keys>.
+    if_sadl_entity_transact_props~get_properties_elements( EXPORTING it_requested_elements       = it_requested_elements
+                                                                     iv_alternative_key_name     = iv_alternative_key_name
+                                                                     it_key_values               = <t_keys>
+                                                           IMPORTING et_failed                   = DATA(lt_failed)
+                                                                     et_props_by_tabix_and_elems = DATA(lt_props_by_tabix_and_elems) ).
+    ev_failed = boolc( NOT lt_failed IS INITIAL ).
+    CHECK ev_failed = abap_false.
+    et_properties_by_element = VALUE #( FOR <property_by_tabix_and_elem> IN lt_props_by_tabix_and_elems
+                                          ( element_name = <property_by_tabix_and_elem>-element_name  properties = <property_by_tabix_and_elem>-properties ) ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_entity.
+    CLEAR et_failed.
+
+    if_sadl_entity_transact_props~get_properties( EXPORTING it_key_values                = it_key_values
+                                                            iv_alternative_key_name      = iv_alternative_key_name
+                                                            iv_fill_entity_properties    = abap_true
+                                                  IMPORTING et_entity_properties         = DATA(lt_entity_properties)
+                                                            es_default_entity_properties = DATA(ls_default_entity_properties) ).
+
+    et_properties = VALUE #( FOR i = 1 THEN i + 1 UNTIL i > lines( it_key_values )
+                               LET ls_entity_properties = VALUE #( lt_entity_properties[ tabix = i ] DEFAULT VALUE #( tabix = i properties = ls_default_entity_properties ) ) IN
+                                ( update_enabled = ls_entity_properties-properties-update_enabled
+                                  delete_enabled = ls_entity_properties-properties-delete_enabled ) ).
+  ENDMETHOD.
+
+
+  METHOD if_sadl_entity_transact_props~get_properties_entity_single.
+    DATA lr_keys TYPE REF TO data.
+    FIELD-SYMBOLS <t_keys> TYPE STANDARD TABLE.
+
+    CLEAR es_properties.
+    CREATE DATA lr_keys LIKE STANDARD TABLE OF is_key_values WITH EMPTY KEY.
+    ASSIGN lr_keys->* TO <t_keys>.
+    APPEND is_key_values TO <t_keys>.
+    if_sadl_entity_transact_props~get_properties_entity( EXPORTING iv_alternative_key_name = iv_alternative_key_name
+                                                                   it_key_values           = <t_keys>
+                                                         IMPORTING et_failed               = DATA(lt_failed)
+                                                                   et_properties           = DATA(lt_properties) ).
+    ev_failed = boolc( NOT lt_failed IS INITIAL ).
+    CHECK ev_failed = abap_false.
+    es_properties = VALUE #( lt_properties[ 1 ] ).
+  ENDMETHOD.
+
+
+  METHOD _get_container_factory.
+    IF mo_container_factory IS INITIAL.
+      DATA(lo_rt_factory) = cl_sadl_entity_int_api_factory=>create( cl_sadl_mdp_exposure=>get_for_entity( iv_type = 'CDS'
+                                                                                                          iv_id   = mv_entity_id ) ).
+      mo_container_factory = lo_rt_factory->get_runtime( cl_sadl_mdp_exposure=>get_exposure_entity_name( iv_entity_type = 'CDS'
+                                                                                                         iv_entity_id   = mv_entity_id ) ).
+    ENDIF.
+    ro_container_factory = mo_container_factory.
+  ENDMETHOD.
+
+
+  METHOD _new_content_id.
+    mv_cid_counter = mv_cid_counter + 1.
+    rv_content_id = '%SADL_ET_CID__' && CONV string( mv_cid_counter ).
+  ENDMETHOD.
+ENDCLASS.
